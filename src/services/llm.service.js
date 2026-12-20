@@ -11,7 +11,7 @@ const model = new ChatGoogleGenerativeAI({
     temperature: 0.2,
 });
 
-async function generateAnswer(question, context, history = []) {
+async function buildMessages(question, context, history = []) {
     if (!question || !question.trim()) {
         throw new Error("Question cannot be empty.");
     }
@@ -59,13 +59,18 @@ ${context}
 
     messages.push(new HumanMessage(question));
 
-    const response = await model.invoke(messages);
-
-    return typeof response.content === "string"
-        ? response.content
-        : JSON.stringify(response.content);
+    return messages;
 }
 
-export {
-    generateAnswer,
-};
+async function generateAnswer(question, context, history = []) {
+    const messages = await buildMessages(question, context, history);
+    const response = await model.invoke(messages);
+    return typeof response.content === "string" ? response.content : JSON.stringify(response.content);
+}
+
+async function streamAnswer(question, context, history = []) {
+    const messages = await buildMessages(question, context, history);
+    return model.stream(messages);
+}
+
+export { generateAnswer, streamAnswer };

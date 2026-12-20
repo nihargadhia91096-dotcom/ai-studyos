@@ -25,4 +25,40 @@ async function apiRequest(path, { getToken, method = "GET", body } = {}) {
     return payload;
 }
 
-export { apiRequest };
+async function streamApiRequest(path, { getToken, body, onSources, onToken } = {}) {
+    const token = getToken ? await getToken() : null;
+    const response = await fetch(`${apiBaseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body || {}),
+    });
+    if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.message || "The request could not be completed.");
+    }
+    if (!response.body) throw new Error("Streaming is not supported by this browser.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalPayload = { answer: "", sources: [] };
+    while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const raw of events) {
+            const event = raw.match(/^event: (.+)$/m)?.[1];
+            const dataLine = raw.split("\n").find((line) => line.startsWith("data: "));
+            if (!dataLine) continue;
+            const data = JSON.parse(dataLine.slice(6));
+            if (event === "sources") { finalPayload.sources = data; onSources?.(data); }
+            else if (event === "token") { finalPayload.answer += data; onToken?.(data); }
+            else if (event === "done") finalPayload = { ...finalPayload, ...data };
+            else if (event === "error") throw new Error(data.message || "Streaming failed.");
+        }
+    }
+    return finalPayload;
+}
+
+export { apiRequest, streamApiRequest };

@@ -7,7 +7,11 @@ const embeddings = new GoogleGenerativeAIEmbeddings({
     apiKey: process.env.GOOGLE_API_KEY,
 });
 
-async function getVectorStore() {
+// Reuse the vector-store/client instance across requests instead of rebuilding
+// the Chroma client and LangChain wrapper for every upload or search.
+let vectorStorePromise;
+
+async function createVectorStore() {
     const host = process.env.CHROMA_HOST;
     const apiKey = process.env.CHROMA_API_KEY;
     const tenant = process.env.CHROMA_TENANT;
@@ -42,6 +46,19 @@ async function getVectorStore() {
         url,
     });
 }
+
+async function getVectorStore() {
+    if (!vectorStorePromise) {
+        vectorStorePromise = createVectorStore().catch((error) => {
+            // Permit a later request to retry if initial connection setup fails.
+            vectorStorePromise = undefined;
+            throw error;
+        });
+    }
+
+    return vectorStorePromise;
+}
+
 async function storeChunks(chunks, metadata = {}) {
     if (!Array.isArray(chunks) || chunks.length === 0) {
         throw new Error("No chunks provided to store.");

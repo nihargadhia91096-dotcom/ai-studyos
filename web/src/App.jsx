@@ -8,7 +8,7 @@ import {
     useUser,
 } from "@clerk/react";
 import { useEffect, useState } from "react";
-import { apiRequest } from "./api.js";
+import { apiRequest, streamApiRequest } from "./api.js";
 
 function App() {
     const { isLoaded, isSignedIn } = useAuth();
@@ -188,20 +188,32 @@ useEffect(() => {
             }));
             setQuestion("");
 
-            const searchPayload = await apiRequest("/api/pdf/search", {
+            let streamedAnswer = "";
+            let streamedSources = [];
+            const searchPayload = await streamApiRequest("/api/pdf/search/stream", {
                 getToken,
-                method: "POST",
                 body: {
                     query: trimmedQuestion,
                     filename: selectedDocument?.storageFilename,
                     history,
                 },
+                onSources: (sources) => { streamedSources = sources; },
+                onToken: (token) => {
+                    streamedAnswer += token;
+                    setActiveConversation((current) => ({
+                        ...current,
+                        messages: [
+                            ...current.messages.filter((message) => message.role !== "ASSISTANT" || message.streaming !== true),
+                            { role: "ASSISTANT", content: streamedAnswer, sources: streamedSources, streaming: true },
+                        ],
+                    }));
+                },
             });
 
             const answerMessage = {
                 role: "ASSISTANT",
-                content: searchPayload.answer,
-                sources: searchPayload.sources,
+                content: searchPayload.answer || streamedAnswer,
+                sources: streamedSources,
             };
             await apiRequest(`/api/conversations/${conversation.id}/messages`, {
                 getToken,
@@ -215,7 +227,7 @@ useEffect(() => {
             });
             setActiveConversation((current) => ({
                 ...current,
-                messages: [...current.messages, answerMessage],
+                messages: [...current.messages.filter((message) => message.streaming !== true), answerMessage],
             }));
         } catch (requestError) {
             setError(requestError.message);
