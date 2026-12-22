@@ -32,6 +32,27 @@ The benchmark defaults to 100 requests with 10 concurrent workers against
 This is a local HTTP baseline, not evidence of production capacity. It does
 not measure authenticated Gemini generation or PDF processing throughput.
 
+## Verified local resilience results
+
+The following measurements were collected with Docker Compose on a local
+Docker Desktop environment:
+
+- Two API replicas and one PDF worker were started successfully.
+- Both API replicas reported healthy state.
+- All readiness checks passed: PostgreSQL, Redis, Chroma, object storage, and
+  the PDF queue.
+- Stopping one API replica left the remaining replica available through Nginx.
+  A 100-request, 10-concurrency liveness benchmark completed with HTTP 200 for
+  all requests at 604.25 requests/second, 15.63 ms average latency, and
+  19.55 ms p95 latency.
+- Restarting the stopped API replica restored the two-replica set.
+- Stopping and restarting the PDF worker produced a clean `SIGTERM` shutdown log
+  and the worker resumed queue processing with no waiting, active, failed, or
+  delayed jobs.
+
+These are local reliability observations, not production capacity or latency
+guarantees.
+
 The local Chroma service is available on `127.0.0.1:8000` only. MinIO and its console are also bound to loopback for local development; Compose uses a digest-pinned Chainguard-packaged MinIO image. Use a maintained S3-compatible provider in production. For an API process running outside Compose, set `CHROMA_URL=http://localhost:8000` and `OBJECT_STORAGE_ENDPOINT=http://localhost:9000`; these local endpoints take precedence over cloud service settings.
 
 ## Horizontal API scaling
