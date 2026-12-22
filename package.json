@@ -10,7 +10,8 @@
         "web:dev": "npm --prefix web run dev",
         "web:build": "npm --prefix web run build",
         "benchmark": "node src/scripts/benchmark.js",
-        "scaling:check": "node src/scripts/verify-scaling.js"
+        "scaling:check": "node src/scripts/verify-scaling.js",
+        "alert:test": "node src/scripts/send-test-alert.js"
     },
     "dependencies": {
         "@aws-sdk/client-s3": "^3.1194.0",
