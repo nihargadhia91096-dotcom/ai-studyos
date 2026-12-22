@@ -31,6 +31,7 @@ services:
       PORT: 5000
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_POOL_MAX: ${DB_POOL_MAX:-5}
+      POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-100}
       CHROMA_URL: http://chroma:8000
       REDIS_URL: redis://redis:6379
       QUEUE_REDIS_URL: redis://queue-redis:6379
@@ -82,6 +83,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_POOL_MAX: ${WORKER_DB_POOL_MAX:-2}
+      POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-100}
       CHROMA_URL: http://chroma:8000
       QUEUE_REDIS_URL: redis://queue-redis:6379
       OBJECT_STORAGE_ENDPOINT: http://minio:9000

@@ -39,6 +39,17 @@ The API container exposes port 5000 internally and does not publish a host port.
 
 Scale the API with `docker compose up -d --scale api=3`. Scale workers independently with `--scale worker=2`. Keep aggregate PostgreSQL connections within the database limit: `(API replicas × DB_POOL_MAX) + (worker replicas × WORKER_DB_POOL_MAX)` plus migration, monitoring and other clients.
 
+Run the connection-pool guard locally:
+
+```bash
+npm run scaling:check
+```
+
+Set `API_REPLICAS`, `WORKER_REPLICAS`, `DB_POOL_MAX`,
+`WORKER_DB_POOL_MAX`, and `POSTGRES_MAX_CONNECTIONS` to the intended
+deployment values. The command reserves 10 PostgreSQL connections for
+migrations and other infrastructure clients.
+
 ## Important production work still required
 - Configure a maintained S3-compatible object store for production; MinIO is included only for local Compose development.
 - Existing Chroma chunks created before owner metadata was added cannot be safely attributed to a user; re-upload those PDFs to index them under the authenticated owner.
