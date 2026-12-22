@@ -69,12 +69,8 @@ async function enqueuePdfProcessing(data) {
     return job.id;
 }
 
-async function checkPdfQueueAvailability() {
-    const queueClient = await getPdfQueue().client;
-    const result = await queueClient.ping();
-    if (result !== "PONG") {
-        throw new Error("PDF processing queue did not return PONG.");
-    }
+async function checkPdfQueueAvailability(queueInstance = getPdfQueue()) {
+    await queueInstance.getJobCounts("waiting");
 }
 
 async function getPdfQueueMetrics(queueInstance = getPdfQueue()) {

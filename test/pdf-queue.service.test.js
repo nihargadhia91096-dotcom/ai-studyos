@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+    checkPdfQueueAvailability,
     getPdfQueueMetrics,
     getQueueConnectionOptions,
 } from "../src/services/pdf-queue.service.js";
@@ -26,6 +27,18 @@ test("queue connection rejects missing or unsupported Redis URLs", () => {
         () => getQueueConnectionOptions("https://queue.example"),
         /redis:\/\/ or rediss:\/\//,
     );
+});
+
+test("PDF queue readiness uses BullMQ queue operations", async () => {
+    let types;
+    await checkPdfQueueAvailability({
+        async getJobCounts(...jobTypes) {
+            types = jobTypes;
+            return { waiting: 0 };
+        },
+    });
+
+    assert.deepEqual(types, ["waiting"]);
 });
 
 test("PDF queue metrics expose waiting and failure counts", async () => {
