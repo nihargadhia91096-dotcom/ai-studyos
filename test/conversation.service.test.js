@@ -7,10 +7,19 @@ function createPrismaStub() {
 
     return {
         calls,
+        $transaction: async (operations) => Promise.all(operations),
         message: {
             create: async (args) => {
                 calls.push(["message.create", args]);
                 return { id: "message_1", ...args.data };
+            },
+            findMany: async (args) => {
+                calls.push(["message.findMany", args]);
+                return [];
+            },
+            count: async (args) => {
+                calls.push(["message.count", args]);
+                return 0;
             },
         },
         conversation: {
@@ -30,6 +39,14 @@ function createPrismaStub() {
                 calls.push(["conversation.findMany", args]);
                 return [];
             },
+            count: async (args) => {
+                calls.push(["conversation.count", args]);
+                return 0;
+            },
+            update: async (args) => {
+                calls.push(["conversation.update", args]);
+                return { id: "conversation_1", ...args.data };
+            },
         },
         user: {
             upsert: async (args) => {
@@ -48,6 +65,46 @@ test("upsertUser normalizes a profile before persisting it", async () => {
         clerkId: " clerk_123 ",
         email: " STUDENT@EXAMPLE.COM ",
         name: " Ada Lovelace ",
+    });
+
+    test("listConversations applies owner-scoped pagination", async () => {
+        const prisma = createPrismaStub();
+        const service = createConversationService(prisma);
+
+        const result = await service.listConversations("clerk_123", {
+            page: 2,
+            limit: 10,
+        });
+
+        assert.deepEqual(prisma.calls[0], [
+            "conversation.findMany",
+            {
+                where: { user: { clerkId: "clerk_123" } },
+                orderBy: { updatedAt: "desc" },
+                skip: 10,
+                take: 10,
+                select: {
+                    id: true,
+                    title: true,
+                    createdAt: true,
+                    updatedAt: true,
+                    _count: { select: { messages: true } },
+                },
+            },
+        ]);
+        assert.deepEqual(prisma.calls[1], [
+            "conversation.count",
+            { where: { user: { clerkId: "clerk_123" } } },
+        ]);
+        assert.deepEqual(result, {
+            conversations: [],
+            pagination: {
+                page: 2,
+                limit: 10,
+                total: 0,
+                totalPages: 0,
+            },
+        });
     });
 
     assert.deepEqual(prisma.calls[0], [
@@ -82,7 +139,6 @@ test("appendMessage checks conversation ownership before writing", async () => {
                 id: "conversation_1",
                 user: { clerkId: "clerk_123" },
             },
-            include: { messages: { orderBy: { createdAt: "asc" } } },
         },
     ]);
     assert.deepEqual(prisma.calls[1], [
@@ -95,6 +151,41 @@ test("appendMessage checks conversation ownership before writing", async () => {
             },
         },
     ]);
+    assert.equal(prisma.calls[2][0], "conversation.update");
+    assert.equal(prisma.calls[2][1].where.id, "conversation_1");
+    assert.ok(prisma.calls[2][1].data.updatedAt instanceof Date);
+});
+
+test("getConversation paginates owner-scoped messages", async () => {
+    const prisma = createPrismaStub();
+    prisma.conversation.findFirst = async (args) => {
+        prisma.calls.push(["conversation.findFirst", args]);
+        return {
+            id: "conversation_1",
+            title: "Physics",
+        };
+    };
+    const service = createConversationService(prisma);
+
+    const result = await service.getConversation(
+        "clerk_123",
+        "conversation_1",
+        { messagePage: 2, messageLimit: 25 },
+    );
+
+    assert.equal(prisma.calls[1][0], "message.findMany");
+    assert.deepEqual(prisma.calls[1][1], {
+        where: { conversationId: "conversation_1" },
+        orderBy: { createdAt: "asc" },
+        skip: 25,
+        take: 25,
+    });
+    assert.deepEqual(result.messagePagination, {
+        page: 2,
+        limit: 25,
+        total: 0,
+        totalPages: 0,
+    });
 });
 
 test("appendMessage rejects invalid roles and inaccessible conversations", async () => {

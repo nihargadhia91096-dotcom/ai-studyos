@@ -5,11 +5,118 @@ import {
     AIMessage,
 } from "@langchain/core/messages";
 
-const model = new ChatGoogleGenerativeAI({
-    model: "gemini-3.8-flash",
-    apiKey: process.env.GOOGLE_API_KEY,
-    temperature: 0.2,
-});
+let models;
+
+function getRequestTimeoutMs() {
+    const timeoutMs = Number(process.env.GEMINI_REQUEST_TIMEOUT_MS ?? 45_000);
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1) {
+        throw new Error("GEMINI_REQUEST_TIMEOUT_MS must be a positive integer.");
+    }
+    return timeoutMs;
+}
+
+function createTimeoutSignal(parentSignal, timeoutMs = getRequestTimeoutMs()) {
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const onAbort = () => {
+        if (parentSignal?.aborted) {
+            controller.abort(parentSignal.reason);
+        }
+    };
+    if (parentSignal) {
+        if (parentSignal.aborted) {
+            onAbort();
+        } else {
+            parentSignal.addEventListener("abort", onAbort, { once: true });
+        }
+    }
+
+    const timer = setTimeout(() => {
+        timedOut = true;
+        const error = new DOMException(
+            "The AI request timed out.",
+            "TimeoutError",
+        );
+        controller.abort(error);
+    }, timeoutMs);
+    timer.unref?.();
+
+    return {
+        signal: controller.signal,
+        timedOut: () => timedOut,
+        cancel: () => {
+            clearTimeout(timer);
+            parentSignal?.removeEventListener("abort", onAbort);
+        },
+    };
+}
+
+function getModels() {
+    if (!models) {
+        const modelNames = [
+            process.env.GEMINI_MODEL || "gemini-3.8-flash",
+            process.env.GEMINI_FALLBACK_MODEL,
+        ].filter((name, index, names) => name && names.indexOf(name) === index);
+
+        models = modelNames.map(
+            (model) =>
+                new ChatGoogleGenerativeAI({
+                    model,
+                    apiKey: process.env.GOOGLE_API_KEY,
+                    temperature: 0.2,
+                }),
+        );
+    }
+
+    return models;
+}
+
+function isTemporaryProviderError(error) {
+    const statusCode = Number(error?.statusCode ?? error?.status);
+    return [429, 500, 502, 503, 504].includes(statusCode);
+}
+
+async function invokeWithFallback(messages, modelCandidates = getModels(), signal) {
+    let lastError;
+
+    for (let index = 0; index < modelCandidates.length; index += 1) {
+        const timeout = createTimeoutSignal(signal);
+        try {
+            const response = await modelCandidates[index].invoke(messages, {
+                signal: timeout.signal,
+            });
+            timeout.cancel();
+            return response;
+        } catch (error) {
+            const timedOut = timeout.timedOut();
+            timeout.cancel();
+            if (
+                signal?.aborted ||
+                (!timedOut && error?.name === "AbortError") ||
+                (!timedOut && !isTemporaryProviderError(error))
+            ) {
+                throw error;
+            }
+
+            lastError = error;
+            if (index === modelCandidates.length - 1) {
+                break;
+            }
+        }
+    }
+
+    if (!lastError) {
+        throw new Error("At least one AI model must be configured.");
+    }
+
+    const unavailableError = new Error(
+        "The AI service is temporarily busy. Please try again shortly.",
+        { cause: lastError },
+    );
+    unavailableError.statusCode = 503;
+    throw unavailableError;
+}
 
 async function buildMessages(question, context, history = []) {
     if (!question || !question.trim()) {
@@ -62,15 +169,64 @@ ${context}
     return messages;
 }
 
-async function generateAnswer(question, context, history = []) {
+async function generateAnswer(question, context, history = [], signal) {
     const messages = await buildMessages(question, context, history);
-    const response = await model.invoke(messages);
+    const response = await invokeWithFallback(messages, getModels(), signal);
     return typeof response.content === "string" ? response.content : JSON.stringify(response.content);
 }
 
-async function streamAnswer(question, context, history = []) {
+async function* streamAnswer(question, context, history = [], signal) {
     const messages = await buildMessages(question, context, history);
-    return model.stream(messages);
+    const modelCandidates = getModels();
+    let lastError;
+
+    for (let index = 0; index < modelCandidates.length; index += 1) {
+        let emittedChunk = false;
+        const timeout = createTimeoutSignal(signal);
+        try {
+            const stream = await modelCandidates[index].stream(messages, {
+                signal: timeout.signal,
+            });
+            for await (const chunk of stream) {
+                emittedChunk = true;
+                yield chunk;
+            }
+            timeout.cancel();
+            return;
+        } catch (error) {
+            const timedOut = timeout.timedOut();
+            timeout.cancel();
+            if (
+                emittedChunk ||
+                signal?.aborted ||
+                (!timedOut && error?.name === "AbortError") ||
+                (!timedOut && !isTemporaryProviderError(error))
+            ) {
+                throw error;
+            }
+
+            lastError = error;
+            if (index === modelCandidates.length - 1) {
+                break;
+            }
+        }
+    }
+
+    if (!lastError) {
+        throw new Error("At least one AI model must be configured.");
+    }
+
+    const unavailableError = new Error(
+        "The AI service is temporarily busy. Please try again shortly.",
+        { cause: lastError },
+    );
+    unavailableError.statusCode = 503;
+    throw unavailableError;
 }
 
-export { generateAnswer, streamAnswer };
+export {
+    createTimeoutSignal,
+    generateAnswer,
+    invokeWithFallback,
+    streamAnswer,
+};

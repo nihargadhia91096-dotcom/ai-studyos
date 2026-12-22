@@ -54,49 +54,103 @@ function createConversationService(prisma) {
         });
     }
 
-    async function listConversations(clerkId) {
+    async function listConversations(clerkId, { page = 1, limit = 20 } = {}) {
         const normalizedClerkId = requireText(clerkId, "clerkId", 255);
+        if (!Number.isInteger(page) || page < 1) {
+            throw new Error("page must be a positive integer.");
+        }
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+            throw new Error("limit must be an integer between 1 and 100.");
+        }
 
-        return prisma.conversation.findMany({
-            where: {
-                user: { clerkId: normalizedClerkId },
-            },
-            orderBy: { updatedAt: "desc" },
-            select: {
-                id: true,
-                title: true,
-                createdAt: true,
-                updatedAt: true,
-                _count: {
-                    select: { messages: true },
+        const where = { user: { clerkId: normalizedClerkId } };
+        const [conversations, total] = await Promise.all([
+            prisma.conversation.findMany({
+                where,
+                orderBy: { updatedAt: "desc" },
+                skip: (page - 1) * limit,
+                take: limit,
+                select: {
+                    id: true,
+                    title: true,
+                    createdAt: true,
+                    updatedAt: true,
+                    _count: {
+                        select: { messages: true },
+                    },
                 },
+            }),
+            prisma.conversation.count({ where }),
+        ]);
+
+        return {
+            conversations,
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.ceil(total / limit),
             },
-        });
+        };
     }
 
-    async function getConversation(clerkId, conversationId) {
+    async function getConversation(
+        clerkId,
+        conversationId,
+        { messagePage = 1, messageLimit = 50, includeMessages = true } = {},
+    ) {
         const normalizedClerkId = requireText(clerkId, "clerkId", 255);
         const normalizedConversationId = requireText(
             conversationId,
             "conversationId",
             255,
         );
+        if (!Number.isInteger(messagePage) || messagePage < 1) {
+            throw new Error("messagePage must be a positive integer.");
+        }
+        if (!Number.isInteger(messageLimit) || messageLimit < 1 || messageLimit > 200) {
+            throw new Error("messageLimit must be an integer between 1 and 200.");
+        }
 
-        return prisma.conversation.findFirst({
+        const conversation = await prisma.conversation.findFirst({
             where: {
                 id: normalizedConversationId,
                 user: { clerkId: normalizedClerkId },
             },
-            include: {
-                messages: {
-                    orderBy: { createdAt: "asc" },
-                },
-            },
         });
+        if (!conversation || !includeMessages) {
+            return conversation;
+        }
+
+        const messageWhere = { conversationId: normalizedConversationId };
+        const [messages, total] = await Promise.all([
+            prisma.message.findMany({
+                where: messageWhere,
+                orderBy: { createdAt: "asc" },
+                skip: (messagePage - 1) * messageLimit,
+                take: messageLimit,
+            }),
+            prisma.message.count({ where: messageWhere }),
+        ]);
+
+        return {
+            ...conversation,
+            messages,
+            messagePagination: {
+                page: messagePage,
+                limit: messageLimit,
+                total,
+                totalPages: Math.ceil(total / messageLimit),
+            },
+        };
     }
 
     async function appendMessage({ clerkId, conversationId, role, content }) {
-        const conversation = await getConversation(clerkId, conversationId);
+        const conversation = await getConversation(
+            clerkId,
+            conversationId,
+            { includeMessages: false },
+        );
 
         if (!conversation) {
             throw new Error("Conversation not found.");
@@ -110,15 +164,31 @@ function createConversationService(prisma) {
 
         const normalizedContent = requireText(content, "content", MAX_MESSAGE_LENGTH);
 
-        return prisma.message.create({
-            data: {
-                role: normalizedRole,
-                content: normalizedContent,
-                conversation: {
-                    connect: { id: conversation.id },
-                },
+        const messageData = {
+            role: normalizedRole,
+            content: normalizedContent,
+            conversation: {
+                connect: { id: conversation.id },
             },
+        };
+
+        if (typeof prisma.$transaction === "function") {
+            const operations = [
+                prisma.message.create({ data: messageData }),
+                prisma.conversation.update({
+                    where: { id: conversation.id },
+                    data: { updatedAt: new Date() },
+                }),
+            ];
+            const [message] = await prisma.$transaction(operations);
+            return message;
+        }
+
+        await prisma.conversation.update({
+            where: { id: conversation.id },
+            data: { updatedAt: new Date() },
         });
+        return prisma.message.create({ data: messageData });
     }
 
     async function deleteConversation(clerkId, conversationId) {

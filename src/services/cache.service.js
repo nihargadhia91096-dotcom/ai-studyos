@@ -18,20 +18,32 @@ async function getRedisClient() {
     return clientPromise;
 }
 
-function makeAnswerCacheKey({ query, filename, history }) {
+function makeAnswerCacheKey({ ownerId, query, filename, history, context }) {
+    if (typeof ownerId !== "string" || !ownerId.trim()) {
+        throw new Error("An authenticated owner ID is required for answer caching.");
+    }
+    if (typeof query !== "string" || !query.trim()) {
+        throw new Error("A non-empty query is required for answer caching.");
+    }
+    if (history != null && !Array.isArray(history)) {
+        throw new Error("Answer cache history must be an array.");
+    }
     const normalized = JSON.stringify({
+        ownerId: ownerId.trim(),
         query: query.trim().toLowerCase().replace(/\s+/g, " "),
-        filename: filename || "all-documents",
+        filename: filename || null,
         history: (history || []).slice(-6),
+        context: context || "",
     });
     return `studyos:answer:${createHash("sha256").update(normalized).digest("hex")}`;
 }
 
 async function getCachedAnswer(input) {
+    const key = makeAnswerCacheKey(input);
     const client = await getRedisClient();
     if (!client) return null;
     try {
-        const value = await client.get(makeAnswerCacheKey(input));
+        const value = await client.get(key);
         return value ? JSON.parse(value) : null;
     } catch (error) {
         console.warn("Redis cache read failed:", error.message);
@@ -40,13 +52,14 @@ async function getCachedAnswer(input) {
 }
 
 async function setCachedAnswer(input, value) {
+    const key = makeAnswerCacheKey(input);
     const client = await getRedisClient();
     if (!client) return;
     try {
-        await client.set(makeAnswerCacheKey(input), JSON.stringify(value), { EX: 900 });
+        await client.set(key, JSON.stringify(value), { EX: 900 });
     } catch (error) {
         console.warn("Redis cache write failed:", error.message);
     }
 }
 
-export { getCachedAnswer, setCachedAnswer, getRedisClient };
+export { getCachedAnswer, makeAnswerCacheKey, setCachedAnswer, getRedisClient };

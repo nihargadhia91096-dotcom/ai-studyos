@@ -1,12 +1,35 @@
+import { getToken as getClerkToken } from "@clerk/react";
+
 const apiBaseUrl = import.meta.env.VITE_API_URL ?? "http://localhost:5000";
 
-async function apiRequest(path, { getToken, method = "GET", body } = {}) {
-    const token = getToken ? await getToken() : null;
+async function authenticatedFetch(url, options) {
+    let token = await getClerkToken();
+    const send = (authToken) =>
+        fetch(url, {
+            ...options,
+            headers: {
+                ...options.headers,
+                ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+            },
+        });
+
+    let response = await send(token);
+    if (response.status === 401) {
+        const freshToken = await getClerkToken({ skipCache: true });
+        if (freshToken && freshToken !== token) {
+            response = await send(freshToken);
+        }
+    }
+
+    return response;
+}
+
+async function apiRequest(path, { method = "GET", body, signal } = {}) {
     const isFormData = body instanceof FormData;
-    const response = await fetch(`${apiBaseUrl}${path}`, {
+    const response = await authenticatedFetch(`${apiBaseUrl}${path}`, {
         method,
+        signal,
         headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
             ...(body && !isFormData ? { "Content-Type": "application/json" } : {}),
         },
         body: isFormData ? body : body ? JSON.stringify(body) : undefined,
@@ -25,11 +48,11 @@ async function apiRequest(path, { getToken, method = "GET", body } = {}) {
     return payload;
 }
 
-async function streamApiRequest(path, { getToken, body, onSources, onToken } = {}) {
-    const token = getToken ? await getToken() : null;
-    const response = await fetch(`${apiBaseUrl}${path}`, {
+async function streamApiRequest(path, { body, onSources, onToken, signal } = {}) {
+    const response = await authenticatedFetch(`${apiBaseUrl}${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        signal,
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body || {}),
     });
     if (!response.ok) {

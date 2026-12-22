@@ -4,6 +4,7 @@ import { getVectorStore, storeChunks } from "./src/services/chroma.service.js";
 async function testChroma() {
     try {
         console.log("Testing ChromaDB integration...");
+        const ownerId = "local-chroma-test";
 
         const chunks = [
             {
@@ -18,7 +19,7 @@ async function testChroma() {
             },
         ];
 
-        const count = await storeChunks(chunks, {
+        const count = await storeChunks(chunks, ownerId, {
             source: "test-document",
         });
 
@@ -28,7 +29,8 @@ async function testChroma() {
 
         const results = await vectorStore.similaritySearch(
             "What does AI StudyOS do?",
-            2
+            2,
+            { ownerId },
         );
 
         console.log("\nSearch results:");

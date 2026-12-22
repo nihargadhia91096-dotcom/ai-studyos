@@ -16,6 +16,7 @@ model User {
   updatedAt DateTime       @updatedAt
 
   conversations Conversation[]
+  documents     Document[]
 }
 
 model Conversation {
@@ -43,7 +44,32 @@ model Message {
   @@index([conversationId, createdAt])
 }
 
+model Document {
+  id              String         @id @default(cuid())
+  ownerClerkId    String
+  owner           User           @relation(fields: [ownerClerkId], references: [clerkId], onDelete: Cascade)
+  originalName    String
+  storageKey      String         @unique
+  status          DocumentStatus @default(QUEUED)
+  totalPages      Int?
+  totalChunks     Int?
+  failureMessage  String?        @db.VarChar(500)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([ownerClerkId, createdAt])
+  @@index([ownerClerkId, status])
+}
+
 enum MessageRole {
   USER
   ASSISTANT
+}
+
+enum DocumentStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+  DELETING
 }

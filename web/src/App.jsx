@@ -1,14 +1,25 @@
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-
 import {
     SignInButton,
     UserButton,
     useAuth,
     useUser,
 } from "@clerk/react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { apiRequest, streamApiRequest } from "./api.js";
+
+const MarkdownMessage = lazy(
+    () => import("./components/MarkdownMessage.jsx"),
+);
+
+function toWorkspaceDocument(document) {
+    return {
+        id: document.id,
+        name: document.originalName,
+        storageFilename: document.id,
+        pages: document.totalPages,
+        status: document.status,
+    };
+}
 
 function App() {
     const { isLoaded, isSignedIn } = useAuth();
@@ -56,8 +67,63 @@ useEffect(() => {
     const [isSending, setIsSending] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
     const [error, setError] = useState("");
+    const trackedDocumentIds = useRef(new Set());
 
     const currentEmail = user?.primaryEmailAddress?.emailAddress;
+
+    async function monitorDocument(documentId) {
+        if (trackedDocumentIds.current.has(documentId)) {
+            return;
+        }
+        trackedDocumentIds.current.add(documentId);
+
+        try {
+            for (let attempt = 0; attempt < 90; attempt += 1) {
+                await new Promise((resolve) => setTimeout(resolve, 2000));
+                const payload = await apiRequest(
+                    `/api/pdf/documents/${documentId}`,
+                );
+                const document = toWorkspaceDocument(payload.document);
+                setDocuments((existing) =>
+                    existing.map((item) =>
+                        item.id === document.id ? document : item,
+                    ),
+                );
+                setSelectedDocument((current) =>
+                    current?.id === document.id ? document : current,
+                );
+
+                if (document.status === "READY") {
+                    return;
+                }
+                if (document.status === "FAILED") {
+                    setError(
+                        payload.document.failureMessage ||
+                            "PDF processing failed.",
+                    );
+                    return;
+                }
+            }
+            setError(
+                "The PDF is still processing. You can continue when its status changes to ready.",
+            );
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            trackedDocumentIds.current.delete(documentId);
+        }
+    }
+
+    useEffect(() => {
+        for (const document of documents) {
+            if (
+                document.status === "QUEUED" ||
+                document.status === "PROCESSING"
+            ) {
+                void monitorDocument(document.id);
+            }
+        }
+    }, [documents]);
 
     useEffect(() => {
         if (!user || !currentEmail) {
@@ -76,6 +142,12 @@ useEffect(() => {
                 });
                 const payload = await apiRequest("/api/conversations", { getToken });
                 setConversations(payload.conversations);
+                const documentPayload = await apiRequest("/api/pdf/documents", {
+                    getToken,
+                });
+                setDocuments(
+                    documentPayload.documents.map(toWorkspaceDocument),
+                );
             } catch (requestError) {
                 setError(requestError.message);
             } finally {
@@ -138,11 +210,7 @@ useEffect(() => {
                 method: "POST",
                 body: formData,
             });
-            const document = {
-                name: payload.filename,
-                storageFilename: payload.storageFilename,
-                pages: payload.totalPages,
-            };
+            const document = toWorkspaceDocument(payload.document);
             setDocuments((existing) => [document, ...existing]);
             setSelectedDocument(document);
         } catch (requestError) {
@@ -278,7 +346,7 @@ useEffect(() => {
     </button>
 
     <label className="upload-button">
-        {isUploading ? "Processing PDF…" : "Upload PDF"}
+        {isUploading ? "Uploading PDF…" : "Upload PDF"}
         <input
             accept="application/pdf"
             disabled={isUploading}
@@ -303,7 +371,7 @@ useEffect(() => {
                             <option value="">All uploaded documents</option>
                             {documents.map((document) => (
                                 <option key={document.storageFilename} value={document.storageFilename}>
-                                    {document.name} · {document.pages} pages
+                                    {document.name} · {document.pages ? `${document.pages} pages` : document.status.toLowerCase()}
                                 </option>
                             ))}
                         </select>
@@ -318,9 +386,9 @@ useEffect(() => {
                     {activeConversation?.messages?.map((message, index) => (
                         <article className={`message ${message.role.toLowerCase()}`} key={`${message.createdAt || index}-${message.role}`}>
                             <div className="message-content">
-    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-        {message.content}
-    </ReactMarkdown>
+    <Suspense fallback={<span>Loading formatted response…</span>}>
+        <MarkdownMessage content={message.content} />
+    </Suspense>
 </div>
                             {message.sources?.length ? (
                                 <details>
@@ -342,7 +410,15 @@ useEffect(() => {
                         placeholder="Ask about your study material…"
                         value={question}
                     />
-                    <button className="primary-button" disabled={isSending} type="submit">
+                    <button
+                        className="primary-button"
+                        disabled={
+                            isSending ||
+                            isUploading ||
+                            (selectedDocument && selectedDocument.status !== "READY")
+                        }
+                        type="submit"
+                    >
                         {isSending ? "Thinking…" : "Ask"}
                     </button>
                 </form>

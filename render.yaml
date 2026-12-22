@@ -18,12 +18,14 @@ services:
     plan: starter
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    healthCheckPath: /api/health
+    healthCheckPath: /api/health/ready
     envVars:
       - key: PORT
         value: "10000"
       - key: NODE_ENV
         value: production
+      - key: DB_POOL_MAX
+        value: "5"
       - key: CHROMA_HOSTPORT
         fromService:
           type: pserv
@@ -37,9 +39,78 @@ services:
         sync: false
       - key: GOOGLE_API_KEY
         sync: false
+      - key: GEMINI_REQUEST_TIMEOUT_MS
+        value: "45000"
+      - key: API_REQUEST_TIMEOUT_MS
+        value: "60000"
+      - key: QUEUE_REDIS_URL
+        sync: false
+      - key: OBJECT_STORAGE_ENDPOINT
+        sync: false
+      - key: OBJECT_STORAGE_BUCKET
+        sync: false
+      - key: OBJECT_STORAGE_REGION
+        value: us-east-1
+      - key: OBJECT_STORAGE_ACCESS_KEY
+        sync: false
+      - key: OBJECT_STORAGE_SECRET_KEY
+        sync: false
       - key: CLERK_SECRET_KEY
         sync: false
       - key: CLERK_PUBLISHABLE_KEY
         sync: false
       - key: FRONTEND_ORIGIN
         sync: false
+      - key: PDF_UPLOAD_RATE_LIMIT
+        value: "10"
+      - key: PDF_UPLOAD_RATE_WINDOW_SECONDS
+        value: "60"
+      - key: PDF_SEARCH_RATE_LIMIT
+        value: "30"
+      - key: PDF_SEARCH_RATE_WINDOW_SECONDS
+        value: "60"
+      - key: CONVERSATION_RATE_LIMIT
+        value: "60"
+      - key: CONVERSATION_RATE_WINDOW_SECONDS
+        value: "60"
+
+  - type: worker
+    name: ai-studyos-pdf-worker
+    runtime: docker
+    region: ohio
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: node src/worker.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_POOL_MAX
+        value: "2"
+      - key: CHROMA_HOSTPORT
+        fromService:
+          type: pserv
+          name: ai-studyos-chroma
+          property: hostport
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3.6-flash
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: QUEUE_REDIS_URL
+        sync: false
+      - key: OBJECT_STORAGE_ENDPOINT
+        sync: false
+      - key: OBJECT_STORAGE_BUCKET
+        sync: false
+      - key: OBJECT_STORAGE_REGION
+        value: us-east-1
+      - key: OBJECT_STORAGE_ACCESS_KEY
+        sync: false
+      - key: OBJECT_STORAGE_SECRET_KEY
+        sync: false
+      - key: PDF_WORKER_CONCURRENCY
+        value: "2"

@@ -60,6 +60,42 @@ test("conversation routes use the resolved identity instead of request data", as
             },
         }),
     });
+
+    test("conversation list route parses and returns pagination", async () => {
+        const calls = [];
+        const router = createConversationRouter({
+            getClerkId: () => "clerk_trusted",
+            getConversationService: async () => ({
+                listConversations: async (clerkId, options) => {
+                    calls.push([clerkId, options]);
+                    return {
+                        conversations: [{ id: "conversation_1" }],
+                        pagination: {
+                            page: 2,
+                            limit: 5,
+                            total: 6,
+                            totalPages: 2,
+                        },
+                    };
+                },
+            }),
+        });
+        const response = createResponse();
+
+        await getRouteHandler(router, "get", "/")(
+            { query: { page: "2", limit: "5" } },
+            response,
+        );
+
+        assert.deepEqual(calls, [["clerk_trusted", { page: 2, limit: 5 }]]);
+        assert.equal(response.statusCode, 200);
+        assert.deepEqual(response.body.pagination, {
+            page: 2,
+            limit: 5,
+            total: 6,
+            totalPages: 2,
+        });
+    });
     const response = createResponse();
 
     await getRouteHandler(router, "post", "/")(
@@ -80,4 +116,32 @@ test("conversation routes use the resolved identity instead of request data", as
         success: true,
         conversation: { id: "conversation_1", title: "Physics notes" },
     });
+});
+
+test("conversation route rejects an invalid title", async () => {
+    let conversationCreated = false;
+    const router = createConversationRouter({
+        getClerkId: () => "clerk_trusted",
+        getConversationService: async () => {
+            return {
+                createConversation: async () => {
+                    conversationCreated = true;
+                    return { id: "conversation_1" };
+                },
+            };
+        },
+    });
+    const response = createResponse();
+
+    await getRouteHandler(router, "post", "/")(
+        { body: { title: " ".repeat(4) } },
+        response,
+    );
+
+    assert.equal(conversationCreated, false);
+    assert.equal(response.statusCode, 400);
+    assert.equal(
+        response.body.message,
+        "title must be a non-empty string of at most 120 characters.",
+    );
 });
