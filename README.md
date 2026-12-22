@@ -22,6 +22,7 @@ PDF access is scoped to the signed-in Clerk user. PostgreSQL stores conversation
 - **Provider Resilience:** Gemini requests use a configurable timeout and can fall back to a secondary model when the primary times out or is temporarily unavailable.
 - **Reproducible Local Benchmarks:** The benchmark command measures readiness and concurrent liveness-request latency.
 - **Prometheus and Grafana:** Compose includes `/api/metrics`, Prometheus, and a provisioned AI StudyOS dashboard.
+- **Alertmanager:** Compose routes Prometheus alerts through Alertmanager. Set `SLACK_WEBHOOK_URL` to a Slack incoming webhook to enable Slack notifications; leave it empty to keep receivers inactive.
 - **Request Timeouts:** RAG HTTP and SSE requests use a configurable overall timeout and return HTTP 504 or an SSE error event when generation exceeds it.
 
 ## 🛠️ Tech Stack

@@ -206,12 +206,13 @@ services:
 
   alertmanager:
     image: prom/alertmanager:v0.28.1
-    command:
-      - "--config.file=/etc/alertmanager/alertmanager.yml"
-      - "--storage.path=/alertmanager"
+    environment:
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
     volumes:
-      - ./deploy/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./deploy/alertmanager.yml:/etc/alertmanager/alertmanager.yml.template:ro
+      - ./deploy/alertmanager-entrypoint.sh:/entrypoint.sh:ro
       - alertmanager_data:/alertmanager
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
     ports:
       - "127.0.0.1:9093:9093"
     restart: unless-stopped
