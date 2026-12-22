@@ -177,6 +177,7 @@ GOOGLE_API_KEY
 CLERK_SECRET_KEY
 CLERK_PUBLISHABLE_KEY
 FRONTEND_ORIGIN
+FRONTEND_ORIGINS
 PDF_UPLOAD_RATE_LIMIT
 PDF_UPLOAD_RATE_WINDOW_SECONDS
 PDF_SEARCH_RATE_LIMIT
@@ -188,7 +189,9 @@ CONVERSATION_RATE_WINDOW_SECONDS
 `DATABASE_URL` must point to the bundled `postgres` service for a local Compose
 deployment. `FRONTEND_ORIGIN` must be the public application origin (for example,
 `https://study.example.com`; use `http://localhost:8080` for a local Compose
-run). Configure that same origin and redirect URL in Clerk, then start:
+run). For additional exact frontend origins, set `FRONTEND_ORIGINS` to a
+comma-separated list. Configure the allowed origins and redirect URLs in Clerk,
+then start:
 
 ```bash
 docker compose up --build -d --scale api=2

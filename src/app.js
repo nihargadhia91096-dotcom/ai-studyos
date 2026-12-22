@@ -22,6 +22,10 @@ import {
     closePdfQueue,
 } from "./services/pdf-queue.service.js";
 import { createPdfRouter } from "./routes/pdf.routes.js";
+import {
+    createCorsOriginValidator,
+    getAllowedOrigins,
+} from "./services/cors.service.js";
 
 const app = express();
 
@@ -39,23 +43,12 @@ app.get("/api/metrics", async (req, res) => {
 app.use(createMetricsMiddleware());
 
 // Middleware
-const allowedOrigins = [
-    process.env.FRONTEND_ORIGIN,
-    "https://ai-studyos.vercel.app",
-    "http://localhost:5173",
-    "http://localhost:8080",
-].filter(Boolean);
+const allowedOrigins = getAllowedOrigins();
 
 app.use(
     cors({
         credentials: true,
-        origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin)) {
-                return callback(null, true);
-            }
-
-            return callback(new Error(`CORS blocked origin: ${origin}`));
-        },
+        origin: createCorsOriginValidator(allowedOrigins),
     }),
 );
 app.use(

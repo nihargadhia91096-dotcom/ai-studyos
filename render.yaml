@@ -61,6 +61,8 @@ services:
         sync: false
       - key: FRONTEND_ORIGIN
         sync: false
+      - key: FRONTEND_ORIGINS
+        sync: false
       - key: PDF_UPLOAD_RATE_LIMIT
         value: "10"
       - key: PDF_UPLOAD_RATE_WINDOW_SECONDS
