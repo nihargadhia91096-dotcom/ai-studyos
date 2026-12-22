@@ -204,6 +204,18 @@ services:
       - "127.0.0.1:9090:9090"
     restart: unless-stopped
 
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    volumes:
+      - ./deploy/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:12.3.1
     environment:
@@ -228,3 +240,4 @@ volumes:
   minio_data:
   prometheus_data:
   grafana_data:
+  alertmanager_data:
