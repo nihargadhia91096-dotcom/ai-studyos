@@ -50,6 +50,9 @@ Docker Desktop environment:
 - Stopping and restarting the PDF worker produced a clean `SIGTERM` shutdown log
   and the worker resumed queue processing with no waiting, active, failed, or
   delayed jobs.
+- A benchmark run through the local Nginx proxy completed 100 liveness requests
+  with 10 concurrent workers: HTTP 200 for all requests, 731.88 requests/second,
+  12.83 ms average latency, and 40.59 ms p95 latency.
 
 These are local reliability observations, not production capacity or latency
 guarantees.
