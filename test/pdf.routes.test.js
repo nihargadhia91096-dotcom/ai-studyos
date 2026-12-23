@@ -104,6 +104,65 @@ test("PDF search queries respect the conversation message size limit", () => {
     assert.equal(validateQuery("   "), "Please provide a search query.");
 });
 
+test("PDF search returns generated answers with a cancellation signal", async () => {
+    let generatedSignal;
+    const app = express();
+    app.use(express.json());
+    app.use(
+        "/api/pdf",
+        createPdfRouter({
+            getClerkId: () => "clerk_verified",
+            getRateLimitClient: async () => null,
+            getDocumentService: async () => ({
+                async listReadyDocumentIds(ownerId) {
+                    assert.equal(ownerId, "clerk_verified");
+                    return ["document_a"];
+                },
+            }),
+            findChunks: async () => [
+                {
+                    pageContent: "The document context.",
+                    metadata: {
+                        filename: "notes.pdf",
+                        source: "notes.pdf",
+                        page: 1,
+                        chunkIndex: 0,
+                    },
+                },
+            ],
+            generate: async (query, context, history, signal) => {
+                assert.equal(query, "Explain this");
+                assert.equal(context, "Source 1:\nThe document context.");
+                assert.deepEqual(history, []);
+                generatedSignal = signal;
+                return "Generated answer.";
+            },
+        }),
+    );
+    const server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+
+    try {
+        const response = await fetch(
+            `http://127.0.0.1:${server.address().port}/api/pdf/search`,
+            {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ query: "Explain this" }),
+            },
+        );
+        const payload = await response.json();
+
+        assert.equal(response.status, 200);
+        assert.equal(payload.answer, "Generated answer.");
+        assert.equal(payload.sources[0].content, "The document context.");
+        assert.equal(generatedSignal.aborted, false);
+    } finally {
+        server.close();
+        await once(server, "close");
+    }
+});
+
 test("PDF upload stores the source and enqueues it without processing inline", async () => {
     const calls = [];
     const documentService = {

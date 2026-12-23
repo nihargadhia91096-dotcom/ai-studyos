@@ -159,6 +159,7 @@ function parsePdfUpload(req, res, next) {
 function createPdfRouter({
     getClerkId = (req) => getAuth(req).userId,
     getDocumentService = getDefaultDocumentService,
+    getRateLimitClient = getRedisClient,
     uploadObject = putObject,
     enqueueProcessing = enqueuePdfProcessing,
     removeObject = deleteObject,
@@ -171,13 +172,13 @@ function createPdfRouter({
 } = {}) {
     const router = express.Router();
     const uploadLimiter = createRedisRateLimiter({
-        getClient: getRedisClient,
+        getClient: getRateLimitClient,
         keyPrefix: "studyos:ratelimit:pdf-upload",
         limit: Number(process.env.PDF_UPLOAD_RATE_LIMIT ?? 10),
         windowSeconds: Number(process.env.PDF_UPLOAD_RATE_WINDOW_SECONDS ?? 60),
     });
     const searchLimiter = createRedisRateLimiter({
-        getClient: getRedisClient,
+        getClient: getRateLimitClient,
         keyPrefix: "studyos:ratelimit:pdf-search",
         limit: Number(process.env.PDF_SEARCH_RATE_LIMIT ?? 30),
         windowSeconds: Number(process.env.PDF_SEARCH_RATE_WINDOW_SECONDS ?? 60),
@@ -614,6 +615,14 @@ function createPdfRouter({
             });
         }
 
+        const requestTimeout = createRequestTimeout(res);
+        const abortController = requestTimeout.controller;
+        res.on("close", () => {
+            if (!res.writableEnded) {
+                abortController.abort();
+            }
+        });
+
         try {
             const readyDocumentIds = await (
                 await getDocumentService()
@@ -689,6 +698,15 @@ function createPdfRouter({
                 status: error.statusCode === 503 ? "unavailable" : "error",
             });
             console.error("RAG search error:", error);
+            if (abortController.signal.aborted) {
+                if (requestTimeout.timedOut() && !res.writableEnded) {
+                    return res.status(504).json({
+                        success: false,
+                        message: "The AI response took too long. Please try again.",
+                    });
+                }
+                return;
+            }
             if (error?.name === "TimeoutError" || error?.name === "AbortError") {
                 return res.status(504).json({
                     success: false,
