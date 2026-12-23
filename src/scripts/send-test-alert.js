@@ -33,6 +33,25 @@ function buildTestAlert({
     ];
 }
 
+function getAlertmanagerAlertsUrl(alertmanagerUrl) {
+    let url;
+    try {
+        url = new URL(alertmanagerUrl);
+    } catch {
+        throw new Error("Alertmanager URL must be a valid HTTP or HTTPS URL.");
+    }
+
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+        throw new Error("Alertmanager URL must use HTTP or HTTPS.");
+    }
+    if (url.username || url.password) {
+        throw new Error("Alertmanager URL must not contain credentials.");
+    }
+
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/api/v2/alerts`;
+    return url.toString();
+}
+
 async function sendTestAlert({
     alertmanagerUrl =
         process.env.ALERTMANAGER_URL || "http://127.0.0.1:9093",
@@ -43,6 +62,7 @@ async function sendTestAlert({
 } = {}) {
     const alertname = `AIStudyOSTestAlert-${randomUUID()}`;
     const alert = buildTestAlert({ severity, alertname });
+    const alertsUrl = getAlertmanagerAlertsUrl(alertmanagerUrl);
     if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1) {
         throw new Error(
             "Alertmanager request timeout must be a positive integer.",
@@ -57,7 +77,7 @@ async function sendTestAlert({
 
     try {
         const response = await fetch(
-            `${alertmanagerUrl.replace(/\/+$/, "")}/api/v2/alerts`,
+            alertsUrl,
             {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

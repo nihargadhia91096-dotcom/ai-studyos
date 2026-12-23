@@ -69,6 +69,17 @@ test("Test alert payload rejects unsupported severity", () => {
     );
 });
 
+test("Test alert rejects unsafe Alertmanager URLs before sending", async () => {
+    await assert.rejects(
+        sendTestAlert({ alertmanagerUrl: "ftp://alertmanager.example" }),
+        /must use HTTP or HTTPS/,
+    );
+    await assert.rejects(
+        sendTestAlert({ alertmanagerUrl: "http://user:secret@localhost:9093" }),
+        /must not contain credentials/,
+    );
+});
+
 test("Grafana credentials are required instead of falling back to defaults", async () => {
     const [compose, envExample] = await Promise.all([
         readFile(
@@ -95,7 +106,9 @@ test("Grafana credentials are required instead of falling back to defaults", asy
 
 test("Test alert reads severity and creates unique Alertmanager alerts", async () => {
     const receivedAlerts = [];
+    let requestPath;
     const server = createServer(async (request, response) => {
+        requestPath = request.url;
         const chunks = [];
         for await (const chunk of request) {
             chunks.push(chunk);
@@ -111,16 +124,17 @@ test("Test alert reads severity and creates unique Alertmanager alerts", async (
 
     try {
         const first = await sendTestAlert({
-            alertmanagerUrl: `http://127.0.0.1:${server.address().port}`,
+            alertmanagerUrl: `http://127.0.0.1:${server.address().port}/proxy/`,
             requestTimeoutMs: 1_000,
         });
         const second = await sendTestAlert({
-            alertmanagerUrl: `http://127.0.0.1:${server.address().port}`,
+            alertmanagerUrl: `http://127.0.0.1:${server.address().port}/proxy/`,
             requestTimeoutMs: 1_000,
         });
 
         assert.equal(first.status, 200);
         assert.equal(second.status, 200);
+        assert.equal(requestPath, "/proxy/api/v2/alerts");
         assert.match(first.alertname, /^AIStudyOSTestAlert-[0-9a-f-]{36}$/);
         assert.notEqual(first.alertname, second.alertname);
         assert.equal(receivedAlerts[0][0].labels.alertname, first.alertname);
