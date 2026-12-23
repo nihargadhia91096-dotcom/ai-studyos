@@ -22,6 +22,7 @@ PDF access is scoped to the signed-in Clerk user. PostgreSQL stores conversation
 - **Provider Resilience:** Gemini requests use a configurable timeout and can fall back to a secondary model when the primary times out or is temporarily unavailable.
 - **Reproducible Local Benchmarks:** The benchmark command measures readiness and concurrent liveness-request latency.
 - **Prometheus and Grafana:** Compose includes `/api/metrics`, Prometheus, and a provisioned AI StudyOS dashboard.
+  Set `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` before starting Compose; Grafana has no weak default credentials.
 - **Alertmanager:** Compose routes Prometheus alerts through Alertmanager. Set `SLACK_WEBHOOK_URL` to a Slack incoming webhook to enable Slack notifications; leave it empty to keep receivers inactive.
   Send a local test alert with `npm run alert:test`. The webhook URL is never printed or committed.
 - **PDF Dead-Letter Queue:** Permanently failed PDF jobs are copied to `pdf-processing-dead-letter` with the document ID, original job ID, failure reason, attempt count, and timestamp for diagnosis.

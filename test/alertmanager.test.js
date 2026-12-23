@@ -56,3 +56,27 @@ test("Test alert payload uses warning or critical severity", () => {
     assert.equal(critical[0].labels.alertname, "AIStudyOSCriticalTest");
     assert.equal(typeof warning[0].startsAt, "string");
 });
+
+test("Grafana credentials are required instead of falling back to defaults", async () => {
+    const [compose, envExample] = await Promise.all([
+        readFile(
+            new URL("../compose.yaml", import.meta.url),
+            "utf8",
+        ),
+        readFile(
+            new URL("../.env.example", import.meta.url),
+            "utf8",
+        ),
+    ]);
+
+    assert.match(
+        compose,
+        /GF_SECURITY_ADMIN_USER:\s*\$\{GRAFANA_ADMIN_USER:\?Set GRAFANA_ADMIN_USER\}/,
+    );
+    assert.match(
+        compose,
+        /GF_SECURITY_ADMIN_PASSWORD:\s*\$\{GRAFANA_ADMIN_PASSWORD:\?Set GRAFANA_ADMIN_PASSWORD\}/,
+    );
+    assert.match(envExample, /GRAFANA_ADMIN_PASSWORD=replace-with-a-long-random-secret/);
+    assert.doesNotMatch(compose, /GF_SECURITY_ADMIN_PASSWORD:\s*\$\{[^}]*:-change-me\}/);
+});
