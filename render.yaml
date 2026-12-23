@@ -18,6 +18,7 @@ services:
     plan: starter
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    preDeployCommand: npx prisma migrate deploy
     healthCheckPath: /api/health/ready
     envVars:
       - key: PORT

@@ -216,6 +216,9 @@ and uploaded-document storage are not Vercel functions in this repository; run
 the API separately (the included `render.yaml` is the production configuration)
 and point the frontend to its public HTTPS URL.
 
+Render runs `npx prisma migrate deploy` as a pre-deploy command for the API
+before replicas start. Runtime API and worker containers do not run migrations.
+
 `web/vercel.json` makes the frontend build reproducible without relying on
 Vercel dashboard overrides. Import the repository with its **Root Directory**
 set to `web`, then set these build-time environment variables for both

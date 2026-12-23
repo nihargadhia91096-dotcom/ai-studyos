@@ -19,4 +19,4 @@ ENV NODE_ENV=production
 ENV PORT=5000
 
 EXPOSE 5000
-CMD ["sh", "-c", "npx prisma migrate deploy && node src/app.js"]
+CMD ["node", "src/app.js"]
