@@ -245,10 +245,12 @@ useEffect(() => {
                 setActiveConversation(conversation);
             }
 
-            const history = conversation.messages.map(({ role, content }) => ({
-                role: role.toLowerCase(),
-                content,
-            }));
+            const history = conversation.messages
+                .slice(-20)
+                .map(({ role, content }) => ({
+                    role: role.toLowerCase(),
+                    content,
+                }));
             const optimisticUserMessage = { role: "USER", content: trimmedQuestion };
             setActiveConversation((current) => ({
                 ...current,
