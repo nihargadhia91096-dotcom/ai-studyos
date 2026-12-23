@@ -657,6 +657,37 @@ function createPdfRouter({
             const context = results
                 .map((doc, index) => `Source ${index + 1}:\n${doc.pageContent}`)
                 .join("\n\n");
+            const sources = results.map((doc, index) => ({
+                sourceId: index + 1,
+                filename: doc.metadata.filename,
+                originalName: doc.metadata.source,
+                page: doc.metadata.page ?? null,
+                chunkIndex: doc.metadata.chunkIndex,
+                content: doc.pageContent,
+            }));
+            const cacheInput = {
+                ownerId: req.clerkId,
+                query: query.trim(),
+                filename,
+                history,
+                context,
+            };
+            const cached = await getAnswerCache(cacheInput);
+            if (cached?.answer) {
+                requestTimeout.clear();
+                ragRequestsTotal.inc({
+                    mode: "search",
+                    cached: "true",
+                    status: "success",
+                });
+                return res.status(200).json({
+                    success: true,
+                    query: query.trim(),
+                    answer: cached.answer,
+                    sources,
+                });
+            }
+
             const generationStartedAt = performance.now();
             const answer = await generate(
                 query.trim(),
@@ -664,6 +695,7 @@ function createPdfRouter({
                 history,
                 abortController.signal,
             );
+            await setAnswerCache(cacheInput, { answer });
             console.info("RAG request timings", {
                 retrievalMs,
                 generationMs: Math.round(performance.now() - generationStartedAt),
@@ -681,14 +713,7 @@ function createPdfRouter({
                 success: true,
                 query: query.trim(),
                 answer,
-                sources: results.map((doc, index) => ({
-                    sourceId: index + 1,
-                    filename: doc.metadata.filename,
-                    originalName: doc.metadata.source,
-                    page: doc.metadata.page ?? null,
-                    chunkIndex: doc.metadata.chunkIndex,
-                    content: doc.pageContent,
-                })),
+                sources,
             });
         } catch (error) {
             requestTimeout.clear();

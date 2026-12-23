@@ -104,8 +104,12 @@ test("PDF search queries respect the conversation message size limit", () => {
     assert.equal(validateQuery("   "), "Please provide a search query.");
 });
 
-test("PDF search returns generated answers with a cancellation signal", async () => {
+test("PDF search caches answers with owner-scoped context", async () => {
     let generatedSignal;
+    let cachedAnswer;
+    let generationCount = 0;
+    const cacheInputs = [];
+    const cacheWrites = [];
     const app = express();
     app.use(express.json());
     app.use(
@@ -130,7 +134,16 @@ test("PDF search returns generated answers with a cancellation signal", async ()
                     },
                 },
             ],
+            getAnswerCache: async (input) => {
+                cacheInputs.push(input);
+                return cachedAnswer;
+            },
+            setAnswerCache: async (input, value) => {
+                cacheWrites.push([input, value]);
+                cachedAnswer = value;
+            },
             generate: async (query, context, history, signal) => {
+                generationCount += 1;
                 assert.equal(query, "Explain this");
                 assert.equal(context, "Source 1:\nThe document context.");
                 assert.deepEqual(history, []);
@@ -143,20 +156,40 @@ test("PDF search returns generated answers with a cancellation signal", async ()
     await once(server, "listening");
 
     try {
-        const response = await fetch(
-            `http://127.0.0.1:${server.address().port}/api/pdf/search`,
-            {
+        const sendSearch = () =>
+            fetch(`http://127.0.0.1:${server.address().port}/api/pdf/search`, {
                 method: "POST",
-                headers: { "content-type": "application/json" },
+                headers: {
+                    "content-type": "application/json",
+                    connection: "close",
+                },
                 body: JSON.stringify({ query: "Explain this" }),
-            },
-        );
+            });
+        const response = await sendSearch();
         const payload = await response.json();
 
         assert.equal(response.status, 200);
         assert.equal(payload.answer, "Generated answer.");
         assert.equal(payload.sources[0].content, "The document context.");
         assert.equal(generatedSignal.aborted, false);
+        assert.equal(generationCount, 1);
+        assert.equal(cacheWrites.length, 1);
+        assert.deepEqual(cacheInputs[0], {
+            ownerId: "clerk_verified",
+            query: "Explain this",
+            filename: undefined,
+            history: [],
+            context: "Source 1:\nThe document context.",
+        });
+
+        const cachedResponse = await sendSearch();
+        const cachedPayload = await cachedResponse.json();
+
+        assert.equal(cachedResponse.status, 200);
+        assert.equal(cachedPayload.answer, "Generated answer.");
+        assert.deepEqual(cachedPayload.sources, payload.sources);
+        assert.equal(generationCount, 1);
+        assert.equal(cacheInputs.length, 2);
     } finally {
         server.close();
         await once(server, "close");
