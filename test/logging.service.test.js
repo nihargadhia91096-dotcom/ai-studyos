@@ -77,3 +77,35 @@ test("request logging middleware preserves and returns a request ID", () => {
     assert.equal(entries[0][2].path, "/api/health");
     assert.equal(typeof entries[0][2].durationMs, "number");
 });
+
+test("request logging middleware replaces unsafe incoming request IDs", () => {
+    const entries = [];
+    const logger = {
+        info(event, fields) {
+            entries.push([event, fields]);
+        },
+        warn() {},
+        error() {},
+    };
+    const middleware = createRequestLoggingMiddleware({
+        logger,
+        generateRequestId: () => "safe_generated_request",
+    });
+    const request = {
+        method: "GET",
+        url: "/api/health",
+        get(header) {
+            return header === "x-request-id"
+                ? "unsafe\nrequest\rid"
+                : null;
+        },
+    };
+    const response = new EventEmitter();
+    response.statusCode = 200;
+    response.setHeader = () => {};
+
+    middleware(request, response, () => {});
+    response.emit("finish");
+
+    assert.equal(request.requestId, "safe_generated_request");
+});

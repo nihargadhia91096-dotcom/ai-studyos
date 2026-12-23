@@ -234,6 +234,7 @@ function createPdfRouter({
                 documentId,
                 ownerClerkId: req.clerkId,
                 storageKey,
+                requestId: req.requestId,
             });
 
             return res.status(202).json({

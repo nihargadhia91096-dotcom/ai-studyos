@@ -44,6 +44,7 @@ worker.on("completed", (job) => {
         jobId: job?.id,
         documentId: job?.data?.documentId,
         ownerClerkId: job?.data?.ownerClerkId,
+        requestId: job?.data?.requestId,
     });
 });
 worker.on("failed", (job, error) => {
@@ -52,12 +53,14 @@ worker.on("failed", (job, error) => {
         jobId: job?.id,
         documentId: job?.data?.documentId,
         ownerClerkId: job?.data?.ownerClerkId,
+        requestId: job?.data?.requestId,
         error: error?.message,
     });
     enqueuePdfDeadLetter(job, error).catch((deadLetterError) => {
         logger.error("pdf.dead_letter.enqueue.failed", {
             jobId: job?.id,
             documentId: job?.data?.documentId,
+            requestId: job?.data?.requestId,
             error: deadLetterError?.message,
         });
     });

@@ -132,6 +132,7 @@ test("PDF dead-letter queue retains final failure context", async () => {
         data: {
             documentId: "document-123",
             ownerClerkId: "user_123",
+            requestId: "request-123",
         },
         opts: { attempts: 3 },
         attemptsMade: 3,
@@ -153,6 +154,7 @@ test("PDF dead-letter queue retains final failure context", async () => {
     assert.equal(queuedName, "failed-pdf");
     assert.equal(queuedPayload.documentId, "document-123");
     assert.equal(queuedPayload.ownerClerkId, "user_123");
+    assert.equal(queuedPayload.requestId, "request-123");
     assert.equal(queuedPayload.originalJobId, "document-123");
     assert.equal(queuedPayload.failedReason, "embedding failed");
     assert.equal(queuedPayload.attemptsMade, 3);

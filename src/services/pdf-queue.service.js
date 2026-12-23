@@ -108,6 +108,7 @@ async function enqueuePdfDeadLetter(
         {
             documentId: job?.data?.documentId,
             ownerClerkId: job?.data?.ownerClerkId,
+            requestId: job?.data?.requestId,
             originalJobId,
             failedReason: error?.message || "Unknown PDF processing failure",
             attemptsMade: Number(job?.attemptsMade) || 0,

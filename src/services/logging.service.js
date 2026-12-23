@@ -33,9 +33,12 @@ function createRequestLoggingMiddleware({
     generateRequestId = () => crypto.randomUUID(),
 } = {}) {
     return (req, res, next) => {
+        const incomingRequestId =
+            typeof req.get === "function" ? req.get("x-request-id") : null;
         const requestId =
-            typeof req.get === "function" && req.get("x-request-id")
-                ? req.get("x-request-id")
+            typeof incomingRequestId === "string" &&
+            /^[A-Za-z0-9._:-]{1,128}$/.test(incomingRequestId)
+                ? incomingRequestId
                 : generateRequestId();
 
         req.requestId = requestId;

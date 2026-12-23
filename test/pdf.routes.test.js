@@ -7,6 +7,7 @@ import {
     createRequestTimeout,
     validateHistory,
 } from "../src/routes/pdf.routes.js";
+import { createRequestLoggingMiddleware } from "../src/services/logging.service.js";
 
 function createResponse() {
     return {
@@ -110,6 +111,7 @@ test("PDF upload stores the source and enqueues it without processing inline", a
         async updateDocumentStatus() {},
     };
     const app = express();
+    app.use(createRequestLoggingMiddleware());
     app.use(
         "/api/pdf",
         createPdfRouter({
@@ -139,7 +141,11 @@ test("PDF upload stores the source and enqueues it without processing inline", a
         );
         const response = await fetch(
             `http://127.0.0.1:${server.address().port}/api/pdf/upload`,
-            { method: "POST", body: formData },
+            {
+                method: "POST",
+                body: formData,
+                headers: { "x-request-id": "upload-request-123" },
+            },
         );
         const payload = await response.json();
 
@@ -152,6 +158,7 @@ test("PDF upload stores the source and enqueues it without processing inline", a
             documentId: calls[0][1].id,
             ownerClerkId: "clerk_verified",
             storageKey: calls[0][1].storageKey,
+            requestId: "upload-request-123",
         });
     } finally {
         server.close();
