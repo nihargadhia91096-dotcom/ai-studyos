@@ -24,22 +24,35 @@ function summarizeMeasurements(values) {
     };
 }
 
-async function measureRequest(url) {
+async function measureRequest(url, timeoutMs = 30_000) {
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1) {
+        throw new Error("Benchmark request timeout must be a positive integer.");
+    }
+
+    const abortController = new AbortController();
+    const timeout = setTimeout(() => abortController.abort(), timeoutMs);
     const startedAt = process.hrtime.bigint();
-    const response = await fetch(url);
-    await response.arrayBuffer();
-    const elapsedMs =
-        Number(process.hrtime.bigint() - startedAt) / 1_000_000;
-    return {
-        status: response.status,
-        elapsedMs,
-    };
+    try {
+        const response = await fetch(url, { signal: abortController.signal });
+        await response.arrayBuffer();
+        const elapsedMs =
+            Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+        return {
+            status: response.status,
+            elapsedMs,
+        };
+    } finally {
+        clearTimeout(timeout);
+    }
 }
 
 async function runBenchmark({
     baseUrl = process.env.BENCHMARK_API_URL || "http://localhost:5000",
     concurrency = Number(process.env.BENCHMARK_CONCURRENCY ?? 10),
     requests = Number(process.env.BENCHMARK_REQUESTS ?? 100),
+    requestTimeoutMs = Number(
+        process.env.BENCHMARK_REQUEST_TIMEOUT_MS ?? 30_000,
+    ),
 } = {}) {
     if (!Number.isInteger(concurrency) || concurrency < 1) {
         throw new Error("Benchmark concurrency must be a positive integer.");
@@ -47,10 +60,19 @@ async function runBenchmark({
     if (!Number.isInteger(requests) || requests < 1) {
         throw new Error("Benchmark requests must be a positive integer.");
     }
+    if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1) {
+        throw new Error("Benchmark request timeout must be a positive integer.");
+    }
 
     const normalizedBaseUrl = baseUrl.replace(/\/+$/, "");
-    const live = await measureRequest(`${normalizedBaseUrl}/api/health/live`);
-    const ready = await measureRequest(`${normalizedBaseUrl}/api/health/ready`);
+    const live = await measureRequest(
+        `${normalizedBaseUrl}/api/health/live`,
+        requestTimeoutMs,
+    );
+    const ready = await measureRequest(
+        `${normalizedBaseUrl}/api/health/ready`,
+        requestTimeoutMs,
+    );
 
     if (live.status !== 200) {
         throw new Error(`Liveness endpoint returned HTTP ${live.status}.`);
@@ -71,6 +93,7 @@ async function runBenchmark({
             try {
                 const result = await measureRequest(
                     `${normalizedBaseUrl}/api/health/live`,
+                    requestTimeoutMs,
                 );
                 timings.push(result.elapsedMs);
                 statuses.set(
@@ -101,6 +124,7 @@ async function runBenchmark({
     return {
         baseUrl: normalizedBaseUrl,
         concurrency,
+        requestTimeoutMs,
         requestedRequests: requests,
         completedRequests: timings.length + (statusCounts.network_error || 0),
         elapsedSeconds: Math.round(elapsedSeconds * 100) / 100,

@@ -27,7 +27,8 @@ npm run benchmark
 
 The benchmark defaults to 100 requests with 10 concurrent workers against
 `http://localhost:5000`. Override it with `BENCHMARK_API_URL`,
-`BENCHMARK_CONCURRENCY`, and `BENCHMARK_REQUESTS`.
+`BENCHMARK_CONCURRENCY`, `BENCHMARK_REQUESTS`, and
+`BENCHMARK_REQUEST_TIMEOUT_MS`.
 
 This is a local HTTP baseline, not evidence of production capacity. It does
 not measure authenticated Gemini generation or PDF processing throughput.
