@@ -53,6 +53,9 @@ Docker Desktop environment:
 - A benchmark run through the local Nginx proxy completed 100 liveness requests
   with 10 concurrent workers: HTTP 200 for all requests, 731.88 requests/second,
   12.83 ms average latency, and 40.59 ms p95 latency.
+- Local monitoring is healthy: Prometheus is scraping `/api/metrics`, Grafana
+  responds successfully, Alertmanager is healthy, and `npm run alert:test`
+  accepted a warning test alert with HTTP 200.
 
 These are local reliability observations, not production capacity or latency
 guarantees.
