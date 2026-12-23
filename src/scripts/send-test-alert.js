@@ -30,24 +30,51 @@ async function sendTestAlert({
     alertmanagerUrl =
         process.env.ALERTMANAGER_URL || "http://127.0.0.1:9093",
     severity = "warning",
+    requestTimeoutMs = Number(
+        process.env.ALERTMANAGER_REQUEST_TIMEOUT_MS ?? 10_000,
+    ),
 } = {}) {
-    const response = await fetch(
-        `${alertmanagerUrl.replace(/\/+$/, "")}/api/v2/alerts`,
-        {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(buildTestAlert({ severity })),
-        },
-    );
-
-    if (!response.ok) {
-        const body = await response.text();
+    if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1) {
         throw new Error(
-            `Alertmanager returned HTTP ${response.status}: ${body}`,
+            "Alertmanager request timeout must be a positive integer.",
         );
     }
 
-    return response.status;
+    const abortController = new AbortController();
+    const timeout = setTimeout(
+        () => abortController.abort(),
+        requestTimeoutMs,
+    );
+
+    try {
+        const response = await fetch(
+            `${alertmanagerUrl.replace(/\/+$/, "")}/api/v2/alerts`,
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(buildTestAlert({ severity })),
+                signal: abortController.signal,
+            },
+        );
+
+        if (!response.ok) {
+            const body = await response.text();
+            throw new Error(
+                `Alertmanager returned HTTP ${response.status}: ${body}`,
+            );
+        }
+
+        return response.status;
+    } catch (error) {
+        if (abortController.signal.aborted) {
+            throw new Error(
+                `Alertmanager request timed out after ${requestTimeoutMs} ms.`,
+            );
+        }
+        throw error;
+    } finally {
+        clearTimeout(timeout);
+    }
 }
 
 export { buildTestAlert, sendTestAlert };
