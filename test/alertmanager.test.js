@@ -62,6 +62,13 @@ test("Test alert payload uses warning or critical severity", () => {
     assert.equal(typeof warning[0].startsAt, "string");
 });
 
+test("Test alert payload rejects unsupported severity", () => {
+    assert.throws(
+        () => buildTestAlert({ severity: "info" }),
+        /severity must be warning or critical/,
+    );
+});
+
 test("Grafana credentials are required instead of falling back to defaults", async () => {
     const [compose, envExample] = await Promise.all([
         readFile(
@@ -86,7 +93,7 @@ test("Grafana credentials are required instead of falling back to defaults", asy
     assert.doesNotMatch(compose, /GF_SECURITY_ADMIN_PASSWORD:\s*\$\{[^}]*:-change-me\}/);
 });
 
-test("Test alert request has a bounded timeout and reaches Alertmanager", async () => {
+test("Test alert reads severity from environment and reaches Alertmanager", async () => {
     let receivedAlert;
     const server = createServer(async (request, response) => {
         const chunks = [];
@@ -99,6 +106,8 @@ test("Test alert request has a bounded timeout and reaches Alertmanager", async 
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
+    const previousSeverity = process.env.ALERTMANAGER_TEST_SEVERITY;
+    process.env.ALERTMANAGER_TEST_SEVERITY = "critical";
 
     try {
         const status = await sendTestAlert({
@@ -107,8 +116,13 @@ test("Test alert request has a bounded timeout and reaches Alertmanager", async 
         });
 
         assert.equal(status, 200);
-        assert.equal(receivedAlert[0].labels.severity, "warning");
+        assert.equal(receivedAlert[0].labels.severity, "critical");
     } finally {
+        if (previousSeverity === undefined) {
+            delete process.env.ALERTMANAGER_TEST_SEVERITY;
+        } else {
+            process.env.ALERTMANAGER_TEST_SEVERITY = previousSeverity;
+        }
         server.close();
         await once(server, "close");
     }

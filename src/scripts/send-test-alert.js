@@ -5,6 +5,12 @@ function buildTestAlert({
     severity = "warning",
     alertname = "AIStudyOSTestAlert",
 } = {}) {
+    if (severity !== "warning" && severity !== "critical") {
+        throw new Error(
+            "Test alert severity must be warning or critical.",
+        );
+    }
+
     const now = new Date();
     const startsAt = now.toISOString();
     return [
@@ -29,11 +35,12 @@ function buildTestAlert({
 async function sendTestAlert({
     alertmanagerUrl =
         process.env.ALERTMANAGER_URL || "http://127.0.0.1:9093",
-    severity = "warning",
+    severity = process.env.ALERTMANAGER_TEST_SEVERITY || "warning",
     requestTimeoutMs = Number(
         process.env.ALERTMANAGER_REQUEST_TIMEOUT_MS ?? 10_000,
     ),
 } = {}) {
+    const alert = buildTestAlert({ severity });
     if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1) {
         throw new Error(
             "Alertmanager request timeout must be a positive integer.",
@@ -52,7 +59,7 @@ async function sendTestAlert({
             {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(buildTestAlert({ severity })),
+                body: JSON.stringify(alert),
                 signal: abortController.signal,
             },
         );
