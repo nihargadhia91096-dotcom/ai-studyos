@@ -1,16 +1,12 @@
-import { Chroma } from "@langchain/community/vectorstores/chroma";
+import { randomUUID } from "node:crypto";
+import { ChromaClient, CloudClient } from "chromadb";
 import { GoogleGenerativeAIEmbeddings } from "@langchain/google-genai";
-import { CloudClient } from "chromadb";
 
-// Reuse the vector-store/client instance across requests instead of rebuilding
-// the Chroma client and LangChain wrapper for every upload or search.
-let vectorStorePromise;
+const COLLECTION_NAME = "ai_studyos";
+let collectionPromise;
+let embeddingModel;
 
-async function createVectorStore() {
-    const embeddings = new GoogleGenerativeAIEmbeddings({
-        model: "gemini-embedding-001",
-        apiKey: process.env.GOOGLE_API_KEY,
-    });
+function createChromaClient() {
     const localAddress =
         process.env.CHROMA_URL || process.env.CHROMA_HOSTPORT;
     const host = process.env.CHROMA_HOST;
@@ -19,42 +15,58 @@ async function createVectorStore() {
     const database = process.env.CHROMA_DATABASE;
 
     if (!localAddress && host && apiKey && tenant && database) {
-        const cloudHost = host.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-        const client = new CloudClient({
+        const cloudAddress = new URL(
+            /^https?:\/\//i.test(host) ? host : `https://${host}`,
+        );
+        return new CloudClient({
             apiKey,
-            host: cloudHost,
+            host: cloudAddress.hostname,
+            port: Number(cloudAddress.port) || 443,
             tenant,
             database,
         });
-
-        return new Chroma(embeddings, {
-            collectionName: "ai_studyos",
-            index: client,
-        });
     }
 
-    const chromaAddress = localAddress || "http://localhost:8000";
+    const address = localAddress || "http://localhost:8000";
+    const url = new URL(
+        /^https?:\/\//i.test(address) ? address : `http://${address}`,
+    );
 
-    const url = /^https?:\/\//i.test(chromaAddress)
-        ? chromaAddress
-        : `http://${chromaAddress}`;
-
-    return new Chroma(embeddings, {
-        collectionName: "ai_studyos",
-        url,
+    return new ChromaClient({
+        host: url.hostname,
+        port: Number(url.port) || (url.protocol === "https:" ? 443 : 8000),
+        ssl: url.protocol === "https:",
     });
 }
 
-async function getVectorStore() {
-    if (!vectorStorePromise) {
-        vectorStorePromise = createVectorStore().catch((error) => {
-            // Permit a later request to retry if initial connection setup fails.
-            vectorStorePromise = undefined;
+async function createCollection() {
+    const client = createChromaClient();
+    return client.getOrCreateCollection({
+        name: COLLECTION_NAME,
+        embeddingFunction: null,
+    });
+}
+
+async function getCollection() {
+    if (!collectionPromise) {
+        collectionPromise = createCollection().catch((error) => {
+            collectionPromise = undefined;
             throw error;
         });
     }
 
-    return vectorStorePromise;
+    return collectionPromise;
+}
+
+function getEmbeddingModel() {
+    if (!embeddingModel) {
+        embeddingModel = new GoogleGenerativeAIEmbeddings({
+            model: "gemini-embedding-001",
+            apiKey: process.env.GOOGLE_API_KEY,
+        });
+    }
+
+    return embeddingModel;
 }
 
 function requireOwnerId(ownerId) {
@@ -65,25 +77,39 @@ function requireOwnerId(ownerId) {
     return ownerId.trim();
 }
 
-function createChromaOperations(resolveVectorStore) {
+function createChromaOperations(
+    resolveCollection,
+    resolveEmbeddings = getEmbeddingModel,
+) {
     async function storeChunks(chunks, ownerId, metadata = {}) {
         if (!Array.isArray(chunks) || chunks.length === 0) {
             throw new Error("No chunks provided to store.");
         }
 
         const normalizedOwnerId = requireOwnerId(ownerId);
-        const vectorStore = await resolveVectorStore();
-        const documents = chunks.map((chunk) => ({
-            pageContent: chunk.text,
-            metadata: {
-                ...metadata,
-                ownerId: normalizedOwnerId,
-                page: chunk.page,
-                chunkIndex: chunk.chunkIndex,
-            },
+        const embeddings = await resolveEmbeddings();
+        const collection = await resolveCollection();
+        const documents = chunks.map((chunk) => chunk.text);
+        const vectors = await embeddings.embedDocuments(documents);
+        if (vectors.length !== documents.length) {
+            throw new Error(
+                "Embedding provider returned an unexpected vector count.",
+            );
+        }
+
+        const metadatas = chunks.map((chunk) => ({
+            ...metadata,
+            ownerId: normalizedOwnerId,
+            page: chunk.page,
+            chunkIndex: chunk.chunkIndex,
         }));
 
-        await vectorStore.addDocuments(documents);
+        await collection.add({
+            ids: chunks.map(() => randomUUID()),
+            embeddings: vectors,
+            documents,
+            metadatas,
+        });
         return documents.length;
     }
 
@@ -93,9 +119,9 @@ function createChromaOperations(resolveVectorStore) {
         }
 
         const normalizedOwnerId = requireOwnerId(ownerId);
-        const vectorStore = await resolveVectorStore();
-        await vectorStore.delete({
-            filter: {
+        const collection = await resolveCollection();
+        await collection.delete({
+            where: {
                 $and: [
                     { ownerId: normalizedOwnerId },
                     { filename: documentId.trim() },
@@ -123,7 +149,6 @@ function createChromaOperations(resolveVectorStore) {
             return [];
         }
 
-        const vectorStore = await resolveVectorStore();
         const conditions = [{ ownerId: normalizedOwnerId }];
         if (readyDocumentIds) {
             conditions.push({ filename: { $in: readyDocumentIds } });
@@ -131,22 +156,42 @@ function createChromaOperations(resolveVectorStore) {
         if (filename) {
             conditions.push({ filename });
         }
-        const filter =
+        const where =
             conditions.length === 1
                 ? conditions[0]
                 : { $and: conditions };
+        const embeddings = await resolveEmbeddings();
+        const queryEmbedding = await embeddings.embedQuery(query.trim());
+        const collection = await resolveCollection();
+        const results = await collection.query({
+            queryEmbeddings: [queryEmbedding],
+            nResults: k,
+            where,
+            include: ["documents", "metadatas"],
+        });
 
-        return vectorStore.similaritySearch(query.trim(), k, filter);
+        const documents = results.documents[0] || [];
+        const metadatas = results.metadatas[0] || [];
+        return documents.flatMap((pageContent, index) =>
+            pageContent == null
+                ? []
+                : [
+                    {
+                        pageContent,
+                        metadata: metadatas[index] || {},
+                    },
+                ],
+        );
     }
 
     return { deleteDocument, searchChunks, storeChunks };
 }
 
-const operations = createChromaOperations(getVectorStore);
+const operations = createChromaOperations(getCollection);
 
 async function checkChromaAvailability() {
-    const vectorStore = await getVectorStore();
-    await vectorStore.ensureCollection();
+    const collection = await getCollection();
+    await collection.count();
 }
 
 const { deleteDocument, searchChunks, storeChunks } = operations;
@@ -154,8 +199,7 @@ const { deleteDocument, searchChunks, storeChunks } = operations;
 export {
     checkChromaAvailability,
     createChromaOperations,
-    getVectorStore,
-    storeChunks,
-    searchChunks,
     deleteDocument,
+    searchChunks,
+    storeChunks,
 };

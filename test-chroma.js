@@ -1,10 +1,17 @@
 import "dotenv/config";
-import { getVectorStore, storeChunks } from "./src/services/chroma.service.js";
+import { randomUUID } from "node:crypto";
+import {
+    deleteDocument,
+    searchChunks,
+    storeChunks,
+} from "./src/services/chroma.service.js";
 
 async function testChroma() {
+    const ownerId = "local-chroma-test";
+    const documentId = randomUUID();
+
     try {
         console.log("Testing ChromaDB integration...");
-        const ownerId = "local-chroma-test";
 
         const chunks = [
             {
@@ -21,16 +28,17 @@ async function testChroma() {
 
         const count = await storeChunks(chunks, ownerId, {
             source: "test-document",
+            filename: documentId,
         });
 
         console.log(`Successfully stored ${count} chunks!`);
 
-        const vectorStore = await getVectorStore();
-
-        const results = await vectorStore.similaritySearch(
+        const results = await searchChunks(
             "What does AI StudyOS do?",
             2,
-            { ownerId },
+            ownerId,
+            documentId,
+            [documentId],
         );
 
         console.log("\nSearch results:");
@@ -42,6 +50,14 @@ async function testChroma() {
         console.log("\nChromaDB integration test passed!");
     } catch (error) {
         console.error("ChromaDB test failed:", error.message);
+        process.exitCode = 1;
+    } finally {
+        try {
+            await deleteDocument(ownerId, documentId);
+        } catch (error) {
+            console.error("ChromaDB smoke-test cleanup failed:", error.message);
+            process.exitCode = 1;
+        }
     }
 }
 
