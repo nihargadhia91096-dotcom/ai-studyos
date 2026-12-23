@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 function buildTestAlert({
@@ -40,7 +41,8 @@ async function sendTestAlert({
         process.env.ALERTMANAGER_REQUEST_TIMEOUT_MS ?? 10_000,
     ),
 } = {}) {
-    const alert = buildTestAlert({ severity });
+    const alertname = `AIStudyOSTestAlert-${randomUUID()}`;
+    const alert = buildTestAlert({ severity, alertname });
     if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1) {
         throw new Error(
             "Alertmanager request timeout must be a positive integer.",
@@ -71,7 +73,7 @@ async function sendTestAlert({
             );
         }
 
-        return response.status;
+        return { status: response.status, alertname };
     } catch (error) {
         if (abortController.signal.aborted) {
             throw new Error(
@@ -92,8 +94,10 @@ const isMainModule =
 
 if (isMainModule) {
     sendTestAlert()
-        .then((status) => {
-            console.log(`Test alert accepted by Alertmanager (HTTP ${status}).`);
+        .then(({ status, alertname }) => {
+            console.log(
+                `Test alert ${alertname} accepted by Alertmanager (HTTP ${status}).`,
+            );
         })
         .catch((error) => {
             console.error(error.message);

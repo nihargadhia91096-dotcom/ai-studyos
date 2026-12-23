@@ -93,14 +93,14 @@ test("Grafana credentials are required instead of falling back to defaults", asy
     assert.doesNotMatch(compose, /GF_SECURITY_ADMIN_PASSWORD:\s*\$\{[^}]*:-change-me\}/);
 });
 
-test("Test alert reads severity from environment and reaches Alertmanager", async () => {
-    let receivedAlert;
+test("Test alert reads severity and creates unique Alertmanager alerts", async () => {
+    const receivedAlerts = [];
     const server = createServer(async (request, response) => {
         const chunks = [];
         for await (const chunk of request) {
             chunks.push(chunk);
         }
-        receivedAlert = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        receivedAlerts.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
         response.writeHead(200);
         response.end();
     });
@@ -110,13 +110,23 @@ test("Test alert reads severity from environment and reaches Alertmanager", asyn
     process.env.ALERTMANAGER_TEST_SEVERITY = "critical";
 
     try {
-        const status = await sendTestAlert({
+        const first = await sendTestAlert({
+            alertmanagerUrl: `http://127.0.0.1:${server.address().port}`,
+            requestTimeoutMs: 1_000,
+        });
+        const second = await sendTestAlert({
             alertmanagerUrl: `http://127.0.0.1:${server.address().port}`,
             requestTimeoutMs: 1_000,
         });
 
-        assert.equal(status, 200);
-        assert.equal(receivedAlert[0].labels.severity, "critical");
+        assert.equal(first.status, 200);
+        assert.equal(second.status, 200);
+        assert.match(first.alertname, /^AIStudyOSTestAlert-[0-9a-f-]{36}$/);
+        assert.notEqual(first.alertname, second.alertname);
+        assert.equal(receivedAlerts[0][0].labels.alertname, first.alertname);
+        assert.equal(receivedAlerts[0][0].labels.severity, "critical");
+        assert.equal(receivedAlerts[1][0].labels.alertname, second.alertname);
+        assert.equal(receivedAlerts[1][0].labels.severity, "critical");
     } finally {
         if (previousSeverity === undefined) {
             delete process.env.ALERTMANAGER_TEST_SEVERITY;

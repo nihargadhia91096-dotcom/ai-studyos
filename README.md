@@ -24,7 +24,7 @@ PDF access is scoped to the signed-in Clerk user. PostgreSQL stores conversation
 - **Prometheus and Grafana:** Compose includes `/api/metrics`, Prometheus, and a provisioned AI StudyOS dashboard.
   Set `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` before starting Compose; Grafana has no weak default credentials.
 - **Alertmanager:** Compose routes Prometheus alerts through Alertmanager. Set `SLACK_WEBHOOK_URL` to a Slack incoming webhook to enable Slack notifications; leave it empty to keep receivers inactive.
-  Send a local warning or critical test alert with `npm run alert:test`, setting `ALERTMANAGER_TEST_SEVERITY` to `warning` or `critical`. Its request timeout is configurable through `ALERTMANAGER_REQUEST_TIMEOUT_MS`. The webhook URL is never printed or committed.
+  Send a local warning or critical test alert with `npm run alert:test`, setting `ALERTMANAGER_TEST_SEVERITY` to `warning` or `critical`. Every send gets a unique alert name to avoid Alertmanager deduplication, and the command prints the name. Its request timeout is configurable through `ALERTMANAGER_REQUEST_TIMEOUT_MS`. The webhook URL is never printed or committed.
 - **PDF Dead-Letter Queue:** Permanently failed PDF jobs are copied to `pdf-processing-dead-letter` with the document ID, original job ID, failure reason, attempt count, and timestamp for diagnosis.
 - **Correlation IDs:** API requests accept or generate a safe `x-request-id`; the ID is returned to clients and propagated into PDF queue jobs and dead-letter records.
 - **Request Timeouts:** RAG HTTP and SSE requests use a configurable overall timeout and return HTTP 504 or an SSE error event when generation exceeds it.
