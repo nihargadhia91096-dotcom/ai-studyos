@@ -24,6 +24,7 @@ PDF access is scoped to the signed-in Clerk user. PostgreSQL stores conversation
 - **Prometheus and Grafana:** Compose includes `/api/metrics`, Prometheus, and a provisioned AI StudyOS dashboard.
 - **Alertmanager:** Compose routes Prometheus alerts through Alertmanager. Set `SLACK_WEBHOOK_URL` to a Slack incoming webhook to enable Slack notifications; leave it empty to keep receivers inactive.
   Send a local test alert with `npm run alert:test`. The webhook URL is never printed or committed.
+- **PDF Dead-Letter Queue:** Permanently failed PDF jobs are copied to `pdf-processing-dead-letter` with the document ID, original job ID, failure reason, attempt count, and timestamp for diagnosis.
 - **Request Timeouts:** RAG HTTP and SSE requests use a configurable overall timeout and return HTTP 504 or an SSE error event when generation exceeds it.
 
 ## 🛠️ Tech Stack

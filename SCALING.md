@@ -76,7 +76,7 @@ migrations and other infrastructure clients.
 - Existing Chroma chunks created before owner metadata was added cannot be safely attributed to a user; re-upload those PDFs to index them under the authenticated owner.
 - Prometheus and Grafana are available locally through Compose. Production dashboards and alert rules still require managed or persistent monitoring infrastructure.
 - Use managed PostgreSQL, Redis, Chroma and object storage with backups, TLS, credentials rotation and monitoring.
-- Add distributed rate limiting, request/LLM quotas, retries with backoff, dead-letter handling and metrics/tracing.
+- Add request/LLM quotas, managed dead-letter operations and metrics/tracing.
 - Run measured load tests before claiming a 100-concurrent-user capacity; generation still consumes synchronous API connections and provider quota.
 - Configure TLS termination and any external ingress/WAF required for production.
 

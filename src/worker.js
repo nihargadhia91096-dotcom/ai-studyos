@@ -3,8 +3,10 @@ import { Worker } from "bullmq";
 import prisma from "./services/prisma.service.js";
 import { createPdfDocumentService } from "./services/pdf-document.service.js";
 import {
+    enqueuePdfDeadLetter,
     getQueueConnectionOptions,
     PDF_QUEUE_NAME,
+    getPdfDeadLetterQueueMetrics,
     getPdfQueueMetrics,
 } from "./services/pdf-queue.service.js";
 import {
@@ -52,6 +54,13 @@ worker.on("failed", (job, error) => {
         ownerClerkId: job?.data?.ownerClerkId,
         error: error?.message,
     });
+    enqueuePdfDeadLetter(job, error).catch((deadLetterError) => {
+        logger.error("pdf.dead_letter.enqueue.failed", {
+            jobId: job?.id,
+            documentId: job?.data?.documentId,
+            error: deadLetterError?.message,
+        });
+    });
 });
 worker.on("error", (error) => {
     logger.error("pdf.worker.error", {
@@ -86,6 +95,11 @@ console.info("PDF worker started.", { concurrency });
 const metricsInterval = setInterval(() => {
     getPdfQueueMetrics().catch((error) => {
         logger.warn("pdf.queue.metrics.failed", {
+            error: error?.message,
+        });
+    });
+    getPdfDeadLetterQueueMetrics().catch((error) => {
+        logger.warn("pdf.dead_letter_queue.metrics.failed", {
             error: error?.message,
         });
     });

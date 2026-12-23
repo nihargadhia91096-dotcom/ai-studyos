@@ -2,7 +2,9 @@ import { Queue } from "bullmq";
 import { logger } from "./logging.service.js";
 
 const PDF_QUEUE_NAME = "pdf-processing";
+const PDF_DEAD_LETTER_QUEUE_NAME = "pdf-processing-dead-letter";
 let queue;
+let deadLetterQueue;
 
 function getQueueConnectionOptions(redisUrl = process.env.QUEUE_REDIS_URL) {
     if (!redisUrl) {
@@ -62,6 +64,61 @@ function getPdfQueue() {
     return queue;
 }
 
+function getPdfDeadLetterQueue() {
+    if (!deadLetterQueue) {
+        deadLetterQueue = new Queue(PDF_DEAD_LETTER_QUEUE_NAME, {
+            connection: getQueueConnectionOptions(),
+            defaultJobOptions: {
+                attempts: 1,
+                removeOnComplete: false,
+                removeOnFail: false,
+            },
+        });
+        deadLetterQueue.on("error", (error) => {
+            console.error("PDF dead-letter queue error:", error.message);
+        });
+    }
+
+    return deadLetterQueue;
+}
+
+function isFinalPdfJobFailure(job, error) {
+    if (error?.name === "UnrecoverableError") {
+        return true;
+    }
+
+    const attempts = Number(job?.opts?.attempts) || 1;
+    const attemptsMade = Number(job?.attemptsMade) || 0;
+    return attemptsMade >= attempts;
+}
+
+async function enqueuePdfDeadLetter(
+    job,
+    error,
+    deadLetterQueueInstance = getPdfDeadLetterQueue(),
+) {
+    if (!isFinalPdfJobFailure(job, error)) {
+        return null;
+    }
+
+    const originalJobId = String(job?.id ?? "unknown");
+    const failedAt = new Date().toISOString();
+    return deadLetterQueueInstance.add(
+        "failed-pdf",
+        {
+            documentId: job?.data?.documentId,
+            ownerClerkId: job?.data?.ownerClerkId,
+            originalJobId,
+            failedReason: error?.message || "Unknown PDF processing failure",
+            attemptsMade: Number(job?.attemptsMade) || 0,
+            failedAt,
+        },
+        {
+            jobId: `dead-letter-${originalJobId}-${failedAt}`,
+        },
+    );
+}
+
 async function enqueuePdfProcessing(data) {
     const job = await getPdfQueue().add("process-pdf", data, {
         jobId: data.documentId,
@@ -85,19 +142,42 @@ async function getPdfQueueMetrics(queueInstance = getPdfQueue()) {
     return counts;
 }
 
+async function getPdfDeadLetterQueueMetrics(
+    deadLetterQueueInstance = getPdfDeadLetterQueue(),
+) {
+    const counts = await deadLetterQueueInstance.getJobCounts(
+        "waiting",
+        "active",
+        "completed",
+        "failed",
+        "delayed",
+    );
+    logger.info("pdf.dead_letter_queue.metrics", counts);
+    return counts;
+}
+
 async function closePdfQueue() {
     if (queue) {
         await queue.close();
         queue = undefined;
+    }
+    if (deadLetterQueue) {
+        await deadLetterQueue.close();
+        deadLetterQueue = undefined;
     }
 }
 
 export {
     checkPdfQueueAvailability,
     closePdfQueue,
+    enqueuePdfDeadLetter,
     enqueuePdfProcessing,
+    getPdfDeadLetterQueue,
+    getPdfDeadLetterQueueMetrics,
     getPdfQueue,
     getQueueConnectionOptions,
     getPdfQueueMetrics,
+    isFinalPdfJobFailure,
+    PDF_DEAD_LETTER_QUEUE_NAME,
     PDF_QUEUE_NAME,
 };
