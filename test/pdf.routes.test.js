@@ -6,6 +6,7 @@ import {
     createPdfRouter,
     createRequestTimeout,
     validateHistory,
+    validateQuery,
 } from "../src/routes/pdf.routes.js";
 import { createRequestLoggingMiddleware } from "../src/services/logging.service.js";
 
@@ -91,6 +92,16 @@ test("PDF history rejects oversized and malformed prompt context", () => {
         }))),
         /at most 20 messages/,
     );
+});
+
+test("PDF search queries respect the conversation message size limit", () => {
+    assert.equal(validateQuery("What is the definition?"), null);
+    assert.equal(validateQuery("q".repeat(20_000)), null);
+    assert.equal(
+        validateQuery("q".repeat(20_001)),
+        "Search query must be at most 20000 characters.",
+    );
+    assert.equal(validateQuery("   "), "Please provide a search query.");
 });
 
 test("PDF upload stores the source and enqueues it without processing inline", async () => {

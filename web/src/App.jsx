@@ -406,6 +406,7 @@ useEffect(() => {
 
                 <form className="question-form" onSubmit={askQuestion}>
                     <textarea
+                        maxLength={20_000}
                         onChange={(event) => setQuestion(event.target.value)}
                         placeholder="Ask about your study material…"
                         value={question}

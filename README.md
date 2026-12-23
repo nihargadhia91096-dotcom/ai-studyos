@@ -287,6 +287,8 @@ Upload and search require a valid Clerk session. Document status and ownership-s
 Document listing supports `page` and `limit` query parameters. The default is
 page 1 with 20 documents, and the limit may not exceed 100. The response
 includes `pagination` metadata alongside the `documents` array.
+PDF search questions may contain up to 20,000 characters, matching the
+conversation message limit.
 
 ### Conversation API
 

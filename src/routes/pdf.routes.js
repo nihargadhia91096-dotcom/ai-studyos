@@ -21,6 +21,8 @@ import { getRedisClient } from "../services/cache.service.js";
 import { ragRequestsTotal } from "../services/metrics.service.js";
 import { createRedisRateLimiter } from "../middleware/rate-limit.middleware.js";
 
+const MAX_SEARCH_QUERY_LENGTH = 20_000;
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadDir = path.join(__dirname, "../../documents");
 mkdirSync(uploadDir, { recursive: true });
@@ -116,6 +118,17 @@ function validateHistory(history) {
         ) {
             return "History contains an invalid message.";
         }
+    }
+
+    return null;
+}
+
+function validateQuery(query) {
+    if (typeof query !== "string" || !query.trim()) {
+        return "Please provide a search query.";
+    }
+    if (query.trim().length > MAX_SEARCH_QUERY_LENGTH) {
+        return `Search query must be at most ${MAX_SEARCH_QUERY_LENGTH} characters.`;
     }
 
     return null;
@@ -373,10 +386,11 @@ function createPdfRouter({
 
     router.post("/search/stream", searchLimiter, async (req, res) => {
         const { query, k = 3, filename, history = [] } = req.body || {};
-        if (typeof query !== "string" || !query.trim()) {
+        const queryError = validateQuery(query);
+        if (queryError) {
             return res.status(400).json({
                 success: false,
-                message: "Please provide a search query.",
+                message: queryError,
             });
         }
         const resultCount = Number(k);
@@ -572,10 +586,11 @@ function createPdfRouter({
 
     router.post("/search", searchLimiter, async (req, res) => {
         const { query, k = 3, filename, history = [] } = req.body || {};
-        if (typeof query !== "string" || !query.trim()) {
+        const queryError = validateQuery(query);
+        if (queryError) {
             return res.status(400).json({
                 success: false,
-                message: "Please provide a search query.",
+                message: queryError,
             });
         }
         const resultCount = Number(k);
@@ -699,5 +714,6 @@ export {
     createRequestTimeout,
     getApiRequestTimeoutMs,
     validateHistory,
+    validateQuery,
 };
 export default createPdfRouter();
