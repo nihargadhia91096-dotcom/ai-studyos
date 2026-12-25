@@ -1,75 +1,18 @@
 import "dotenv/config";
-import { Worker } from "bullmq";
 import prisma from "./services/prisma.service.js";
-import { createPdfDocumentService } from "./services/pdf-document.service.js";
-import {
-    enqueuePdfDeadLetter,
-    getQueueConnectionOptions,
-    PDF_QUEUE_NAME,
-    getPdfDeadLetterQueueMetrics,
-    getPdfQueueMetrics,
-} from "./services/pdf-queue.service.js";
+import { getPdfDeadLetterQueueMetrics, getPdfQueueMetrics } from "./services/pdf-queue.service.js";
 import {
     closeObjectStorage,
-    getObjectBuffer,
 } from "./services/object-storage.service.js";
-import {
-    deleteDocument,
-    storeChunks,
-} from "./services/chroma.service.js";
-import { createPdfProcessor } from "./services/pdf-worker.service.js";
 import { logger } from "./services/logging.service.js";
-import { pdfQueueJobsTotal } from "./services/metrics.service.js";
+import { createPdfQueueWorker } from "./services/pdf-queue-worker.service.js";
 
 const concurrency = Number(process.env.PDF_WORKER_CONCURRENCY ?? 2);
 if (!Number.isInteger(concurrency) || concurrency < 1) {
     throw new Error("PDF_WORKER_CONCURRENCY must be a positive integer.");
 }
 
-const documents = createPdfDocumentService(prisma);
-const processor = createPdfProcessor({
-    documents,
-    getObjectBuffer,
-    deleteVectorDocument: deleteDocument,
-    storeChunks,
-});
-const worker = new Worker(PDF_QUEUE_NAME, processor, {
-    connection: getQueueConnectionOptions(),
-    concurrency,
-});
-
-worker.on("completed", (job) => {
-    pdfQueueJobsTotal.inc({ status: "completed" });
-    logger.info("pdf.processing.completed", {
-        jobId: job?.id,
-        documentId: job?.data?.documentId,
-        ownerClerkId: job?.data?.ownerClerkId,
-        requestId: job?.data?.requestId,
-    });
-});
-worker.on("failed", (job, error) => {
-    pdfQueueJobsTotal.inc({ status: "failed" });
-    logger.error("pdf.processing.failed", {
-        jobId: job?.id,
-        documentId: job?.data?.documentId,
-        ownerClerkId: job?.data?.ownerClerkId,
-        requestId: job?.data?.requestId,
-        error: error?.message,
-    });
-    enqueuePdfDeadLetter(job, error).catch((deadLetterError) => {
-        logger.error("pdf.dead_letter.enqueue.failed", {
-            jobId: job?.id,
-            documentId: job?.data?.documentId,
-            requestId: job?.data?.requestId,
-            error: deadLetterError?.message,
-        });
-    });
-});
-worker.on("error", (error) => {
-    logger.error("pdf.worker.error", {
-        error: error?.message,
-    });
-});
+const worker = createPdfQueueWorker({ concurrency });
 
 let shuttingDown = false;
 async function shutdown(signal) {

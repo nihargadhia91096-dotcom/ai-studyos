@@ -21,6 +21,7 @@ import {
     checkPdfQueueAvailability,
     closePdfQueue,
 } from "./services/pdf-queue.service.js";
+import { createPdfQueueWorker } from "./services/pdf-queue-worker.service.js";
 import { createPdfRouter } from "./routes/pdf.routes.js";
 import {
     createCorsOriginValidator,
@@ -140,8 +141,18 @@ const PORT = process.env.PORT || 5000;
 const isMainModule = process.argv[1] === fileURLToPath(import.meta.url);
 
 if (isMainModule) {
+    const runPdfWorkerInProcess =
+        process.env.PDF_WORKER_IN_PROCESS === "true";
+    const inProcessWorker = runPdfWorkerInProcess
+        ? createPdfQueueWorker({
+              concurrency: Number(process.env.PDF_WORKER_CONCURRENCY ?? 1),
+          })
+        : null;
     const server = app.listen(PORT, () => {
         console.log(`Server running at http://localhost:${PORT}`);
+        if (inProcessWorker) {
+            console.log("PDF worker is running inside the API process.");
+        }
     });
 
     // Graceful shutdown: stop accepting new work, then close shared resources.
@@ -153,6 +164,7 @@ if (isMainModule) {
         server.close(async (error) => {
             if (error) console.error("HTTP shutdown error:", error);
             try {
+                if (inProcessWorker) await inProcessWorker.close();
                 await prisma.$disconnect();
                 const redis = await getRedisClient();
                 if (redis?.isOpen) await redis.quit();

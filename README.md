@@ -219,6 +219,16 @@ and point the frontend to its public HTTPS URL.
 Render runs `npx prisma migrate deploy` as a pre-deploy command for the API
 before replicas start. Runtime API and worker containers do not run migrations.
 
+### Free Render setup
+
+The full `render.yaml` uses a separate background worker for resilient PDF
+processing. If you are using only Render's free web service, create a Render
+Key Value instance and set `QUEUE_REDIS_URL` to its internal URL, then set
+`PDF_WORKER_IN_PROCESS=true` on the API service. The API will process PDF jobs
+itself, so a paid background worker is not required. Keep `PDF_WORKER_CONCURRENCY=1`
+for this mode. This is intended for small portfolios and demos; a separate
+worker is recommended once traffic grows.
+
 `web/vercel.json` makes the frontend build reproducible without relying on
 Vercel dashboard overrides. Import the repository with its **Root Directory**
 set to `web`, then set these build-time environment variables for both

@@ -45,7 +45,12 @@ services:
       - key: API_REQUEST_TIMEOUT_MS
         value: "60000"
       - key: QUEUE_REDIS_URL
-        sync: false
+        fromService:
+          type: keyvalue
+          name: ai-studyos-queue
+          property: connectionString
+      - key: PDF_WORKER_IN_PROCESS
+        value: "true"
       - key: OBJECT_STORAGE_ENDPOINT
         sync: false
       - key: OBJECT_STORAGE_BUCKET
@@ -104,7 +109,10 @@ services:
       - key: GOOGLE_API_KEY
         sync: false
       - key: QUEUE_REDIS_URL
-        sync: false
+        fromService:
+          type: keyvalue
+          name: ai-studyos-queue
+          property: connectionString
       - key: OBJECT_STORAGE_ENDPOINT
         sync: false
       - key: OBJECT_STORAGE_BUCKET
@@ -117,3 +125,9 @@ services:
         sync: false
       - key: PDF_WORKER_CONCURRENCY
         value: "2"
+
+  - type: keyvalue
+    name: ai-studyos-queue
+    region: oregon
+    plan: free
+    maxmemoryPolicy: noeviction
