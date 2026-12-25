@@ -57,7 +57,14 @@ function createPdfQueueWorker({ concurrency = 2 } = {}) {
         });
     });
     worker.on("error", (error) => {
-        logger.error("pdf.worker.error", { error: error?.message });
+        // Connection failures are operational diagnostics. Do not log the
+        // Redis URL because it can contain credentials.
+        logger.error("pdf.worker.error", {
+            error: error?.message || "PDF queue connection failed.",
+            name: error?.name,
+            code: error?.code,
+            syscall: error?.syscall,
+        });
     });
 
     return worker;
